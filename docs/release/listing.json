@@ -32,7 +32,7 @@
         "",
         "PRIVACY",
         "• No data collection, no telemetry, no network access. Documents never leave this device.",
-        "• Only the storage permission (for your preferences) and a right-click menu for selected text.",
+        "• Only the storage permission (your preferences, plus a one-time hand-off of selected text that the viewer deletes as soon as it opens) and a right-click menu for selected text.",
         "",
         "NOTES",
         "• Read-only by design: the viewer never writes to your files, and exports go through a Save dialog you control.",
@@ -40,13 +40,13 @@
       ],
       "singlePurpose": "Open, browse, search and filter a JSON document locally, and export or copy parts of it.",
       "permissions": {
-        "storage": "Stores only interface preferences (theme, language, indentation, import destination). Document content is never stored.",
+        "storage": "Stores interface preferences (theme, language, indentation, import destination) in chrome.storage.local. When you send selected text from the right-click menu, it writes one temporary chrome.storage.session entry that the viewer deletes immediately after reading it. Document content is never persisted to disk.",
         "contextMenus": "Adds one right-click submenu (Open in viewer / Download JSON) for the text you selected. The extension does not read pages and has no host permissions."
       },
       "remoteCode": "No. All code ships inside the package; the app makes no network requests.",
       "dataUsage": {
         "collects": "No. JSON you open is parsed and rendered in memory on your device; nothing is transmitted, sold or shared.",
-        "disclosure": "The extension processes document content locally only, stores interface preferences with chrome.storage.local, and has no remote endpoints.",
+        "disclosure": "The extension processes document content locally only, stores interface preferences with chrome.storage.local, deletes the temporary chrome.storage.session hand-off entry as soon as the viewer reads it, and has no remote endpoints.",
         "limitedUse": "Certify: data is not sold or transferred to third parties, is not used for unrelated purposes, and is not used to determine creditworthiness."
       },
       "testInstructions": [
@@ -96,7 +96,7 @@
         "",
         "隐私",
         "• 不收集数据、无遥测、无网络访问；文档不离开本机。",
-        "• 只用 storage 权限（存你的偏好）与一个针对选中文本的右键菜单。",
+        "• 只用 storage 权限（存你的偏好，外加一份选区文本的一次性交接，查看器打开后立即删除）与一个针对选中文本的右键菜单。",
         "",
         "说明",
         "• 设计上只读：查看器不写你的文件，导出由你在系统框里确认。",
@@ -104,13 +104,13 @@
       ],
       "singlePurpose": "在本地打开、浏览、搜索与过滤一份 JSON 文档，并导出或复制其中一部分。",
       "permissions": {
-        "storage": "只存界面偏好（主题、语言、缩进、导入落点），不存文档内容。",
+        "storage": "用 chrome.storage.local 存界面偏好（主题、语言、缩进、导入落点）。从右键菜单送出选区时，会写一条临时 chrome.storage.session 记录，查看器读取后立即删除。文档内容不会持久化到磁盘。",
         "contextMenus": "为选中的文本增加一个右键子菜单（在查看器中打开 / 下载 JSON）。扩展不读取网页内容，也没有 host 权限。"
       },
       "remoteCode": "否。所有代码都在包内，应用不发任何网络请求。",
       "dataUsage": {
         "collects": "否。打开的 JSON 只在本机内存中解析与渲染，不上传、不出售、不共享。",
-        "disclosure": "文档内容仅本地处理；界面偏好存在 chrome.storage.local；没有任何远端服务。",
+        "disclosure": "文档内容仅本地处理；界面偏好存在 chrome.storage.local；右键送入选区的临时 chrome.storage.session 记录在查看器读取后立即删除；没有任何远端服务。",
         "limitedUse": "勾选：数据不出售、不转交第三方、不用于无关用途、不用于判定信用。"
       },
       "testInstructions": [
