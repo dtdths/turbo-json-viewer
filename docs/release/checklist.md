@@ -2,7 +2,7 @@
 
 > 首次提交前的工作清单，分四块：**仓库侧**（能自动验证，已逐条跑过）、**素材与文案**（已生成，改文案只改单一来源）、
 > **人工步骤**（仪表盘里只有你能做，走 `scripts/cws-submit-wizard.sh`）、**发布后冒烟**。
-> 事实依据：`docs/research/mv3-store.md`（MV3 / 商店约束调研）、`docs/adr/`。当前版本 **0.1.0**，分发方式 **Unlisted 先行**。
+> 事实依据：`docs/research/mv3-store.md`（MV3 / 商店约束调研）、`docs/adr/`。当前版本 **0.1.0**，分发方式 **Public**（2026-11-25 拍板，原「Unlisted 先行」作废）。
 
 ## A. 仓库侧（2026-11-23 实测）
 
@@ -56,12 +56,13 @@ scripts/cws-submit-wizard.sh        # 走一遍：预检 → 注册 → 建 item
 4. **Privacy practices**：single purpose、`storage` 与 `contextMenus` 的 justification、**Remote code = No**、
    data usage 如实勾选（本地处理也算处理用户数据，见调研 §8/§9）、隐私政策 URL
    `https://dtdths.github.io/turbo-json-viewer/privacy/`。
-5. **Distribution**：先 **Unlisted** → 审核通过、真机跑一轮后再切 Public。
+5. **Distribution**：选 **Public**（进商店搜索与推荐位）。**2026-11-25 用户拍板**：首次上架就公开，
+   因为要看曝光量；原「Unlisted 先行 → 稳定后切 Public」计划作废（Unlisted 不进列表，自然曝光≈0）。
 6. **提交审核**：记录提交时间；超过 3 周无进展可联系支持。
 
 ### 只能上台实测的项（调研 §12-E）
 
-- 注册费实际金额；上传包大小上限；「不收集数据」时隐私政策 URL 是否仍为必填；YouTube 视频是否必填；Unlisted 的实际可见性。
+- 注册费实际金额；上传包大小上限；「不收集数据」时隐私政策 URL 是否仍为必填；YouTube 视频是否必填；Public 上线后首次曝光/安装出现在第几天。
 
 ## D. 发布后冒烟
 

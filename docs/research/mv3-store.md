@@ -242,14 +242,14 @@
 - [ ] 逐权限 justification（若最终有 clipboardWrite/storage 等）
 - [ ] Remote code 声明 = No
 - [ ] Data usage 认证：如实勾选（本地处理也算处理用户数据，见 §8/§9）；提供 privacy policy URL（写「不收集、不上传、本地处理、卸载清除」）
-- [ ] Distribution：先 **Unlisted**（链接可装、不进商店列表、同一审核流程）→ 稳定后 Public；语言/地区与 `_locales` 对齐
+- [ ] Distribution：**Public**（进商店搜索与推荐位；2026-11-25 拍板，原「Unlisted 先行」作废）；语言/地区与 `_locales` 对齐
 - [ ] Test instructions（需要时填）；提交按钮 Submit for Review
 - [ ] 提交后跟踪 Pending 状态与邮件（`chromewebstore-noreply@google.com`）；大部分几天、可能数周；**超过 3 周可联系支持**
 - [ ] Rejected → 按 Status tab 说明整改重提（不影响已发布版本）；Takedown → 可 Appeal
 - [ ] 发布后冒烟：私密窗口经商店 URL 安装，核对权限警告与描述一致
 
 **E. 提交流程需实测项（归总）**
-- 仪表盘 UI/必填标记/上传格式与体积上限/注册费金额/「不收集数据时隐私政策 URL 是否必填」/Unlisted 实际可见性（§4-C 各条已注）。
+- 仪表盘 UI/必填标记/上传格式与体积上限/注册费金额/「不收集数据时隐私政策 URL 是否必填」/Public 上线后首次曝光与安装的延迟（§4-C 各条已注）。
 
 ---
 

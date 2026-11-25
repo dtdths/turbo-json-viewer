@@ -321,7 +321,8 @@ pause "Privacy practices 填完、Privacy policy URL 已保存？按 Enter 继�
 # ──────────────────────────────────────────────────────────────────────
 stage "分发方式与提交审核"
 
-step "Distribution / Visibility 选 Unlisted（链接可装、不进商店列表；审核流程与 Public 相同）。"
+step "Distribution / Visibility 选 Public（进商店搜索与推荐位；不公开就没有自然曝光）。"
+note "2026-11-25 用户拍板：首次上架直接 Public（原计划 Unlisted 先行作废）。改动见 docs/release/checklist.md §C-5。"
 step "确认没有勾选任何「付费 / 需要登录」项（我们都没有）。"
 step "点 Submit for review。"
 step "记录提交时间；审核通常几天，超过 3 周无更新可联系支持。"
@@ -345,7 +346,7 @@ LOG="$REL/submission-$VERSION.md"
   echo "# 提交记录 — Turbo JSON Viewer $VERSION"
   echo
   echo "- 日期：$(date '+%Y-%m-%d %H:%M %Z')"
-  echo "- 分发：Unlisted"
+  echo "- 分发：Public"
   echo "- 包：\`$(basename "$ZIP")\`"
   echo "- sha256：\`$SHA\`"
   [[ -n "${CW_FEE:-}" ]] && echo "- 注册费（付款页实见）：$CW_FEE"
@@ -357,4 +358,5 @@ LOG="$REL/submission-$VERSION.md"
 
 finish
 note "提交记录：$LOG"
-note "下一步（审核通过后）：把 Distribution 切到 Public；有拒绝意见按 Status tab 整改重提。"
+note "下一步（审核通过后）：装真机版跑第 8 阶段冒烟；有拒绝意见按 Status tab 整改重提。"
+note "上线后看数据：仪表盘 item → Installs & uninstalls / Impressions / Users（Public 才有自然曝光），可导 CSV。"
