@@ -191,6 +191,20 @@ if [[ "${WIZARD_DRY_RUN:-}" == "1" ]]; then
   pause() { note "[dry-run] 跳过人工确认"; }
 fi
 
+# TTY 守卫（2026-11-26 加）。为什么必须要有：
+# `pause` 是 `read -r _ || true`，stdin 一 EOF 就静默返回 ⇒ 没有 TTY 而硬跑时，
+# 向导会**跳过全部人工步骤**、一路跑到末尾，还写出一份「已提交」的提交记录。
+# 2026-11-26 05:51 真发生过一次（驱动用的命名管道夹具到期关闭，第 4–8 阶段全被空跑）。
+# 发布向导宁可拒绝运行，也不能伪造一个提交记录。
+if [[ ! -t 0 && "${WIZARD_DRY_RUN:-}" != "1" ]]; then
+  printf '\n%s拒绝运行：stdin 不是 TTY（或已关闭）%s\n' "$RED" "$RESET" >&2
+  printf '  本向导要求人工逐步确认；没有 TTY 时 pause 会被 EOF 静默跳过，\n' >&2
+  printf '  于是它会空跑完全部阶段并写出假的提交记录。\n\n' >&2
+  printf '  请在真实终端里运行：  bash scripts/cws-submit-wizard.sh\n' >&2
+  printf '  只想看文案/预检：      WIZARD_DRY_RUN=1 bash scripts/cws-submit-wizard.sh\n\n' >&2
+  exit 2
+fi
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REL="$ROOT/.spike/release"
 ZIP=""
