@@ -354,6 +354,12 @@ step "卸载扩展，确认本地设置随卸载清除。"
 step "把这一轮的实测结论回填 docs/research/mv3-store.md §12-E（注册费、上传上限、视频是否必填等）。"
 
 # 提交记录
+# 干跑不写：WIZARD_DRY_RUN=1 时所有人工步骤都被跳过了，写出来只会是一份
+# 「看起来已提交」的假记录（2026-11-26 那次事故的另一半原因就是这个）。
+if [[ "${WIZARD_DRY_RUN:-}" == "1" ]]; then
+  note "[dry-run] 不写提交记录（干跑没有真实提交）"
+  LOG="(dry-run 未写)"
+else
 mkdir -p "$REL"
 LOG="$REL/submission-$VERSION.md"
 {
@@ -369,6 +375,7 @@ LOG="$REL/submission-$VERSION.md"
   echo "- listing：\`docs/release/listing.json\`（en + zh）"
   echo "- 隐私政策：$PRIVACY_URL"
 } > "$LOG"
+fi
 
 finish
 note "提交记录：$LOG"
