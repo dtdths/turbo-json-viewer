@@ -122,3 +122,18 @@ node .spike/e2e/menu-registration.mjs                       # 右键菜单注册
 - 隐私政策（双语）：`docs/privacy/index.html`（GitHub Pages 上 `/privacy/`）。
 - 文案单一来源：`docs/release/listing.json`；人读版：`docs/release/listing.md`。
 - 商店约束调研：`docs/research/mv3-store.md` §9（隐私）/ §12（清单）/ §12-E（待实测）。
+
+## H. 首次提交实测（2026-12-10，与 A–C 的偏差）
+
+> 0.1.0 已提交送审（Public，仅 en）。下面几条是**新版控制台**的真实行为，A–C 与 wizard 的若干假设已被证伪。
+
+| # | 事实 | 影响 |
+|---|---|---|
+| 1 | **摘要不可编辑**：控制台只有「软件包中的摘要」，取自包内 `_locales/*/messages.json` 的 `extDesc`（当前 116 字符） | `listing.json` 的 130 字符 summary **不会被用到**；要改必须改 manifest 描述 → 重打包 → 升版本重传 |
+| 2 | **商店图标单独上传**（`128×128` 虚线框），不自动读 manifest | wizard 里「Store icon 无需上传（随包的 128×128 会被读取）」这句是**错的**；每次上传都要手动拖 `dist/icons/icon-128.png` |
+| 3 | 截图 / 图块**硬性要求 24-bit PNG 无 alpha**（或 JPEG） | 本次素材 `colorType=2` 合规；若重出素材（如换标）注意不要带 alpha |
+| 4 | 测试说明的「其他说明」上限 **500 字符** | `listing.json` 的 `testInstructions`（约 1,000 字符）放不下，实交 491 字符压缩版（保留 5 步操作 + `core.eval` 说明） |
+| 5 | **必须先填并验证发布方联系邮箱**（账号级设置），否则「提交审核」弹「无法发布」 | checklist 之前没写；换账号 / 新建发布会再撞一次 |
+| 6 | **zh-CN listing 未提交**（本次只填默认语言 en） | 要加走 Store listing → Add language → 重新送审；不需要升版本号 |
+
+数据使用问卷口径（本次实填）：勾 **网站内容**（网页选中的文本会送进查看器，本地处理也算处理用户数据）+ 底部 3 个认证复选框全选 + 隐私政策 URL `https://dtdths.github.io/turbo-json-viewer/privacy/`（51 字符，输入框显示会被截断，看计数器核对）。

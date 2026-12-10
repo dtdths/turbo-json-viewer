@@ -298,7 +298,8 @@ stage "Store listing（默认语言：英文）"
 step "打开左侧 Store listing 页，逐栏粘贴（下面是当前文案）："
 listing en
 step "Category 选 Developer Tools；Language 默认 English。"
-step "Store icon 无需上传（随包的 128×128 会被读取）。"
+step "Store icon 必须单独上传（不会自动读 manifest 的 128×128，2026-12-10 实测）："
+printf '  %s%s%s\n' "$BOLD" "$ROOT/dist/icons/icon-128.png" "$RESET"
 step "Screenshots：按顺序上传下面 5 张（全出血、无留白），标题用括号里的说明："
 for pair in \
   "01-tree:1" "02-search:2" "03-expression:3" "04-workspace:4" "05-edit:5"; do
@@ -338,6 +339,8 @@ stage "分发方式与提交审核"
 step "Distribution / Visibility 选 Public（进商店搜索与推荐位；不公开就没有自然曝光）。"
 note "2026-11-25 用户拍板：首次上架直接 Public（原计划 Unlisted 先行作废）。改动见 docs/release/checklist.md §C-5。"
 step "确认没有勾选任何「付费 / 需要登录」项（我们都没有）。"
+step "【前置】发布方联系邮箱必须先在「设置」里填写并**完成验证**，否则提交时会弹「无法发布」。"
+note "2026-12-10 实测：新账号不填验证邮箱，Submit 直接被拦下。"
 step "点 Submit for review。"
 step "记录提交时间；审核通常几天，超过 3 周无更新可联系支持。"
 ask CW_SUBMITTED "提交日期（YYYY-MM-DD）"
