@@ -1,0 +1,1616 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prototype — Turbo JSON Viewer 新手导览与动效预览</title>
+  <link rel="stylesheet" href="../../docs/design/tokens.css" />
+  <style>
+    /* Fallback tokens if opened standalone outside repo root */
+    :root {
+      --font-ui: system-ui, -apple-system, "SF Pro Text", "PingFang SC", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, "JetBrains Mono", monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text);
+      font-family: var(--font-ui);
+      font-size: var(--text-body);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ================= Prototype Control Bar ================= */
+    .proto-bar {
+      height: 40px;
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+      position: relative;
+      z-index: 200;
+      font-size: var(--text-caption);
+    }
+    .proto-bar__left, .proto-bar__right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .proto-tag {
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border: 1px solid var(--accent-border);
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      font-size: var(--text-micro);
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .proto-btn {
+      background: var(--bg-panel);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 4px 10px;
+      font-size: var(--text-caption);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+    .proto-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); color: var(--text); }
+    .proto-btn.is-active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+    }
+
+    /* ================= Simulated Workbench Shell ================= */
+    .app-frame {
+      position: relative;
+      height: calc(100% - 40px);
+      display: grid;
+      grid-template-columns: var(--activity-w) 1fr;
+      grid-template-rows: var(--toolbar-h) 1fr var(--status-h);
+      grid-template-areas:
+        "activity toolbar"
+        "activity workspace"
+        "status status";
+    }
+
+    /* Activity Bar */
+    .activity {
+      grid-area: activity;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 8px 0;
+      gap: 4px;
+      z-index: 20;
+    }
+    .activity__spacer { flex: 1; }
+    .act-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      position: relative;
+      transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+    }
+    .act-btn:hover { background: var(--bg-hover); color: var(--text); }
+    .act-btn.is-active {
+      background: var(--bg-selected);
+      color: var(--accent-text);
+    }
+    .act-btn.is-active::before {
+      content: "";
+      position: absolute;
+      left: -7px;
+      top: 7px;
+      bottom: 7px;
+      width: 2px;
+      background: var(--accent);
+      border-radius: 2px;
+    }
+    .act-btn--help {
+      border: 1px solid var(--border-subtle);
+    }
+    .act-btn--help:hover {
+      border-color: var(--accent-border);
+      color: var(--accent-text);
+      background: var(--accent-soft);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      grid-area: toolbar;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+      z-index: 15;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: var(--text-body);
+    }
+    .brand__mark {
+      width: 22px;
+      height: 22px;
+      border-radius: var(--radius-xs);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent-text);
+      font-family: var(--font-mono);
+      font-size: var(--text-micro);
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+    }
+    .brand__ver {
+      font-size: var(--text-micro);
+      color: var(--faint);
+      font-weight: 500;
+    }
+    .toolbar__actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .tb-btn {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-panel-2);
+      color: var(--text-2);
+      font-size: var(--text-caption);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tb-btn:hover { background: var(--bg-hover); color: var(--text); }
+    .tb-btn--primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--text-on-accent);
+      font-weight: 600;
+    }
+    .tb-btn--primary:hover { background: var(--accent-hover); color: var(--text-on-accent); }
+    .segmented {
+      display: inline-flex;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+      gap: 2px;
+    }
+    .segmented__item {
+      height: 24px;
+      padding: 0 10px;
+      border: none;
+      border-radius: var(--radius-xs);
+      background: transparent;
+      color: var(--muted);
+      font-size: var(--text-caption);
+      cursor: pointer;
+    }
+    .segmented__item.is-active {
+      background: var(--bg-elevated);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+    .doc-only.is-hidden { display: none; }
+
+    /* Workspace */
+    .workspace {
+      grid-area: workspace;
+      display: flex;
+      min-height: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Left Panel (Search / Expression) */
+    .left-panel {
+      width: var(--left-panel-w);
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border);
+      display: none;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 12;
+    }
+    .left-panel.is-open { display: flex; }
+    .panel-head {
+      height: 36px;
+      padding: 0 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--text-caption);
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    .panel-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: var(--text-small);
+    }
+    .fake-input {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .chip-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .chip {
+      padding: 2px 7px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--bg-panel-2);
+      color: var(--muted);
+      font-size: var(--text-micro);
+      font-family: var(--font-mono);
+    }
+    .chip--active {
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+    .expr-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      color: var(--text-2);
+      min-height: 76px;
+      line-height: 1.5;
+    }
+
+    /* Main Column (Tab Strip + Tree) */
+    .main-col {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background: var(--bg-app);
+      position: relative;
+    }
+    .tab-strip {
+      height: 32px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      gap: 4px;
+    }
+    .tab-strip.is-hidden { display: none; }
+    .tab-item {
+      height: 24px;
+      padding: 0 10px;
+      border-radius: var(--radius-xs);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: var(--text-caption);
+      font-family: var(--font-mono);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab-add {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-xs);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .tab-add:hover { background: var(--bg-hover); color: var(--text); }
+
+    /* Tree View */
+    .tree-canvas {
+      flex: 1;
+      padding: 10px 18px;
+      overflow: auto;
+      font-family: var(--font-mono);
+      font-size: var(--text-mono);
+    }
+    .tree-row {
+      height: var(--row-h);
+      display: flex;
+      align-items: center;
+      padding: 0 8px;
+      border-radius: var(--radius-xs);
+      gap: 4px;
+      white-space: nowrap;
+      position: relative;
+    }
+    .tree-row:hover { background: var(--bg-hover); }
+    .tree-row.is-selected { background: var(--bg-selected); }
+    .tree-k { color: var(--syntax-key); }
+    .tree-s { color: var(--syntax-string); }
+    .tree-n { color: var(--syntax-number); }
+    .tree-b { color: var(--syntax-boolean); }
+    .tree-p { color: var(--syntax-punct); }
+    .tree-meta {
+      margin-left: auto;
+      font-size: var(--text-micro);
+      color: var(--faint);
+    }
+    .tree-actions {
+      display: none;
+      margin-left: auto;
+      gap: 4px;
+    }
+    .tree-row:hover .tree-meta { display: none; }
+    .tree-row:hover .tree-actions { display: inline-flex; }
+    .row-act {
+      padding: 1px 6px;
+      border-radius: var(--radius-xs);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-2);
+      font-size: var(--text-micro);
+      font-family: var(--font-ui);
+    }
+
+    /* Right Rail */
+    .rail {
+      width: var(--rail-w);
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      font-size: var(--text-caption);
+    }
+    .rail-sec__title {
+      font-size: var(--text-micro);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--faint);
+      margin-bottom: 6px;
+    }
+    .rail-card {
+      background: var(--bg-panel-2);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .rail-mono {
+      font-family: var(--font-mono);
+      color: var(--accent-text);
+      word-break: break-all;
+    }
+
+    /* Status Bar */
+    .statusbar {
+      grid-area: status;
+      background: var(--bg-panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      gap: 16px;
+      font-size: var(--text-caption);
+      color: var(--muted);
+    }
+    .statusbar__spacer { flex: 1; }
+
+    /* ================= Empty State + Non-blocking Welcome Strip ================= */
+    .empty-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg-app);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      gap: 16px;
+      z-index: 30;
+    }
+    .empty-overlay.is-visible { display: flex; }
+
+    .welcome-strip {
+      width: 100%;
+      max-width: 560px;
+      background: var(--bg-panel);
+      border: 1px solid var(--accent-border);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+      animation: fadeUp var(--dur) var(--ease-out);
+    }
+    .welcome-strip.is-hidden { display: none; }
+    .welcome-strip__info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: var(--text-small);
+      color: var(--text-2);
+    }
+    .welcome-strip__dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+      flex-shrink: 0;
+    }
+    .welcome-strip__actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .empty-card {
+      width: 100%;
+      max-width: 560px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px 28px 22px;
+      text-align: center;
+    }
+    .empty-card h1 {
+      margin: 0 0 6px;
+      font-size: var(--text-display);
+      letter-spacing: -0.02em;
+    }
+    .empty-card p {
+      margin: 0 0 20px;
+      font-size: var(--text-small);
+      color: var(--muted);
+    }
+    .dropzone {
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      background: var(--bg-input);
+      padding: 28px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      color: var(--text-2);
+      font-size: var(--text-small);
+    }
+    .empty-sample-link {
+      margin-top: 14px;
+      background: transparent;
+      border: none;
+      color: var(--accent-text);
+      font-size: var(--text-small);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+    }
+    .empty-sample-link:hover { background: var(--accent-soft); }
+
+    /* ================= Spotlight Overlay & Tour Popover ================= */
+    .tour-layer {
+      position: fixed;
+      inset: 40px 0 0 0;
+      z-index: 100;
+      display: none;
+      pointer-events: none;
+    }
+    .tour-layer.is-active {
+      display: block;
+      pointer-events: auto;
+    }
+    .tour-backdrop {
+      position: absolute;
+      inset: 0;
+      background: transparent;
+    }
+    .tour-spotlight {
+      position: absolute;
+      border-radius: var(--radius-md);
+      box-shadow: 0 0 0 9999px var(--backdrop), 0 0 0 1.5px var(--accent), 0 0 24px var(--accent-glow);
+      transition: top 220ms var(--ease-out), left 220ms var(--ease-out), width 220ms var(--ease-out), height 220ms var(--ease-out);
+      pointer-events: none;
+    }
+
+    .tour-popover {
+      position: absolute;
+      width: 360px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      animation: fadeUp var(--dur) var(--ease-out);
+      transition: top 220ms var(--ease-out), left 220ms var(--ease-out);
+    }
+    .tour-stage {
+      height: 148px;
+      background: var(--bg-input);
+      border-bottom: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .tour-content {
+      padding: 14px 16px 12px;
+    }
+    .tour-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+      font-size: var(--text-micro);
+      color: var(--muted);
+    }
+    .tour-dots {
+      display: flex;
+      gap: 5px;
+    }
+    .tour-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--border-strong);
+      transition: width var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+    }
+    .tour-dot.is-active {
+      width: 16px;
+      border-radius: var(--radius-pill);
+      background: var(--accent);
+    }
+    .tour-title {
+      margin: 0 0 6px;
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--text);
+    }
+    .tour-desc {
+      margin: 0;
+      font-size: var(--text-small);
+      line-height: 1.55;
+      color: var(--text-2);
+    }
+    .tour-footer {
+      padding: 10px 16px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tour-skip {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: var(--text-caption);
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: var(--radius-xs);
+    }
+    .tour-skip:hover { color: var(--text); background: var(--bg-hover); }
+    .tour-nav {
+      display: flex;
+      gap: 6px;
+    }
+
+    /* ================= Gallery Mode (All 5 Popovers Side-by-Side) ================= */
+    .gallery-overlay {
+      position: fixed;
+      inset: 40px 0 0 0;
+      background: var(--bg-app);
+      z-index: 150;
+      display: none;
+      overflow: auto;
+      padding: 24px;
+    }
+    .gallery-overlay.is-visible { display: block; }
+    .gallery-head {
+      max-width: 1160px;
+      margin: 0 auto 18px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .gallery-head h2 { margin: 0; font-size: var(--text-title); }
+    .gallery-head p { margin: 0; font-size: var(--text-small); color: var(--muted); }
+    .gallery-grid {
+      max-width: 1160px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 18px;
+    }
+    .gallery-grid .tour-popover {
+      position: static;
+      width: 100%;
+      animation: none;
+    }
+
+    /* ================= Pure CSS + SVG Schematic Micro-Animations ================= */
+    .anim-svg {
+      width: 320px;
+      height: 132px;
+      display: block;
+    }
+    .a-panel { fill: var(--bg-panel); stroke: var(--border); stroke-width: 1; }
+    .a-elev { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: 1; }
+    .a-input { fill: var(--bg-app); stroke: var(--border); stroke-width: 1; }
+    .a-key { fill: var(--syntax-key); font-family: var(--font-mono); font-size: 9.5px; }
+    .a-str { fill: var(--syntax-string); font-family: var(--font-mono); font-size: 9.5px; }
+    .a-num { fill: var(--syntax-number); font-family: var(--font-mono); font-size: 9.5px; }
+    .a-muted { fill: var(--muted); font-family: var(--font-ui); font-size: 9px; }
+    .a-mono-muted { fill: var(--muted); font-family: var(--font-mono); font-size: 9px; }
+    .a-accent { fill: var(--accent); }
+    .a-accent-text { fill: var(--accent-text); font-family: var(--font-ui); font-size: 9px; font-weight: 600; }
+    .a-on-accent { fill: var(--text-on-accent); font-family: var(--font-ui); font-size: 8.5px; font-weight: 600; }
+    .a-text { fill: var(--text); font-family: var(--font-ui); font-size: 9px; }
+
+    /* --- Anim 1: Tree row hover -> action bar -> F2 edit modal --- */
+    @keyframes s1RowHl {
+      0%, 10% { opacity: 0; }
+      18%, 78% { opacity: 1; }
+      90%, 100% { opacity: 0; }
+    }
+    @keyframes s1Actions {
+      0%, 14% { opacity: 0; transform: translateX(10px); }
+      24%, 76% { opacity: 1; transform: translateX(0); }
+      88%, 100% { opacity: 0; transform: translateX(6px); }
+    }
+    @keyframes s1Modal {
+      0%, 40% { opacity: 0; transform: translateY(6px) scale(0.97); }
+      50%, 82% { opacity: 1; transform: translateY(0) scale(1); }
+      92%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+    }
+    @keyframes s1Cursor {
+      0% { transform: translate(230px, 95px); opacity: 0; }
+      10% { opacity: 1; }
+      22% { transform: translate(218px, 41px); }
+      38% { transform: translate(268px, 41px); }
+      44% { transform: translate(268px, 43px) scale(0.9); }
+      50%, 84% { transform: translate(268px, 41px) scale(1); opacity: 1; }
+      94%, 100% { transform: translate(268px, 41px); opacity: 0; }
+    }
+    .s1-hl { animation: s1RowHl 3.6s var(--ease-out) infinite; }
+    .s1-act { animation: s1Actions 3.6s var(--ease-out) infinite; }
+    .s1-modal { transform-origin: 185px 86px; animation: s1Modal 3.6s var(--ease-out) infinite; }
+    .s1-cursor { animation: s1Cursor 3.6s var(--ease-out) infinite; }
+
+    /* --- Anim 2: Full-text search typing + amber hit highlights --- */
+    @keyframes s2Type {
+      0%, 8% { clip-path: inset(0 100% 0 0); }
+      34%, 84% { clip-path: inset(0 0 0 0); }
+      94%, 100% { clip-path: inset(0 100% 0 0); }
+    }
+    @keyframes s2Hit1 {
+      0%, 28% { opacity: 0; }
+      36%, 84% { opacity: 1; }
+      94%, 100% { opacity: 0; }
+    }
+    @keyframes s2Hit2 {
+      0%, 48% { opacity: 0; }
+      56%, 84% { opacity: 1; }
+      94%, 100% { opacity: 0; }
+    }
+    @keyframes s2Focus {
+      0%, 48% { transform: translateY(0); opacity: 0; }
+      36%, 48% { opacity: 1; }
+      56%, 84% { transform: translateY(22px); opacity: 1; }
+      94%, 100% { transform: translateY(22px); opacity: 0; }
+    }
+    .s2-query { animation: s2Type 3.4s linear infinite; }
+    .s2-hit1 { animation: s2Hit1 3.4s var(--ease-out) infinite; }
+    .s2-hit2 { animation: s2Hit2 3.4s var(--ease-out) infinite; }
+    .s2-focus { animation: s2Focus 3.4s var(--ease-out) infinite; }
+
+    /* --- Anim 3: Expression filter narrowing rows + origin path --- */
+    @keyframes s3Run {
+      0%, 20% { opacity: 0.75; transform: scale(1); }
+      26% { opacity: 1; transform: scale(0.95); }
+      34%, 100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes s3Drop {
+      0%, 28% { opacity: 1; transform: translateX(0); }
+      44%, 82% { opacity: 0.14; transform: translateX(-8px); }
+      94%, 100% { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes s3Keep {
+      0%, 28% { transform: translateY(0); }
+      46%, 82% { transform: translateY(-20px); }
+      94%, 100% { transform: translateY(0); }
+    }
+    @keyframes s3Origin {
+      0%, 42% { opacity: 0; transform: translateY(4px); }
+      54%, 82% { opacity: 1; transform: translateY(0); }
+      94%, 100% { opacity: 0; transform: translateY(4px); }
+    }
+    .s3-run { transform-origin: 277px 26px; animation: s3Run 3.6s var(--ease-out) infinite; }
+    .s3-drop { animation: s3Drop 3.6s var(--ease-out) infinite; }
+    .s3-keep { animation: s3Keep 3.6s var(--ease-out) infinite; }
+    .s3-origin { animation: s3Origin 3.6s var(--ease-out) infinite; }
+
+    /* --- Anim 4: Raw <-> Tree bidirectional jump --- */
+    @keyframes s4Seg {
+      0%, 14% { transform: translateX(0); }
+      24%, 64% { transform: translateX(38px); }
+      74%, 100% { transform: translateX(0); }
+    }
+    @keyframes s4Raw {
+      0%, 16% { opacity: 0; }
+      24%, 64% { opacity: 1; }
+      72%, 100% { opacity: 0; }
+    }
+    @keyframes s4Tree {
+      0%, 16% { opacity: 1; }
+      24%, 64% { opacity: 0; }
+      72%, 100% { opacity: 1; }
+    }
+    @keyframes s4JumpPulse {
+      0%, 44% { opacity: 0.5; transform: scale(1); }
+      52% { opacity: 1; transform: scale(1.06); }
+      62%, 100% { opacity: 0.6; transform: scale(1); }
+    }
+    @keyframes s4TargetGlow {
+      0%, 70% { opacity: 0; }
+      78%, 92% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    .s4-seg { animation: s4Seg 4s var(--ease-out) infinite; }
+    .s4-raw { animation: s4Raw 4s var(--ease-out) infinite; }
+    .s4-tree { animation: s4Tree 4s var(--ease-out) infinite; }
+    .s4-jump { transform-origin: 266px 79px; animation: s4JumpPulse 4s var(--ease-out) infinite; }
+    .s4-glow { animation: s4TargetGlow 4s var(--ease-out) infinite; }
+
+    /* --- Anim 5: In-view Cmd+V -> Pending Confirm -> New Tab --- */
+    @keyframes s5Key {
+      0%, 10% { transform: translateY(0); opacity: 0.85; }
+      16%, 24% { transform: translateY(2px); opacity: 1; }
+      32%, 100% { transform: translateY(0); opacity: 0.7; }
+    }
+    @keyframes s5Confirm {
+      0%, 20% { opacity: 0; transform: translateY(8px) scale(0.97); }
+      30%, 66% { opacity: 1; transform: translateY(0) scale(1); }
+      76%, 100% { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    }
+    @keyframes s5NewTab {
+      0%, 62% { opacity: 0; transform: translateX(-10px); }
+      72%, 92% { opacity: 1; transform: translateX(0); }
+      100% { opacity: 0; transform: translateX(0); }
+    }
+    .s5-key { animation: s5Key 4s var(--ease-out) infinite; }
+    .s5-confirm { transform-origin: 160px 76px; animation: s5Confirm 4s var(--ease-out) infinite; }
+    .s5-tab { animation: s5NewTab 4s var(--ease-out) infinite; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Reduced motion: both OS setting and prototype manual toggle */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+    }
+    [data-reduced-motion="true"] .anim-svg * {
+      animation: none !important;
+    }
+    [data-reduced-motion="true"] .s1-hl,
+    [data-reduced-motion="true"] .s1-act,
+    [data-reduced-motion="true"] .s1-modal,
+    [data-reduced-motion="true"] .s2-hit1,
+    [data-reduced-motion="true"] .s2-hit2,
+    [data-reduced-motion="true"] .s3-origin,
+    [data-reduced-motion="true"] .s4-raw,
+    [data-reduced-motion="true"] .s5-confirm,
+    [data-reduced-motion="true"] .s5-tab {
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    [data-reduced-motion="true"] .s2-query { clip-path: none !important; }
+    [data-reduced-motion="true"] .s4-tree { opacity: 0 !important; }
+    [data-reduced-motion="true"] .s4-seg { transform: translateX(38px) !important; }
+    [data-reduced-motion="true"] .s1-cursor { opacity: 0 !important; }
+  </style>
+</head>
+<body>
+  <!-- Prototype Control Bar -->
+  <header class="proto-bar">
+    <div class="proto-bar__left">
+      <span class="proto-tag">PROTOTYPE · ADR-0032</span>
+      <button class="proto-btn is-active" id="btnModeEmpty">1. 空态欢迎条</button>
+      <button class="proto-btn" id="btnModeTour">2. 聚光灯 5 步导览</button>
+      <button class="proto-btn" id="btnModeGallery">3. 5 步动效全览</button>
+    </div>
+    <div class="proto-bar__right">
+      <button class="proto-btn" id="btnLang">语言：中文</button>
+      <button class="proto-btn" id="btnMotion">动效：开启</button>
+      <button class="proto-btn" id="btnTheme">主题：深色</button>
+    </div>
+  </header>
+
+  <!-- Simulated Turbo JSON Viewer Shell -->
+  <div class="app-frame" id="appFrame">
+    <!-- Activity Bar -->
+    <aside class="activity" aria-label="Activity bar">
+      <button class="act-btn is-active" data-panel="doc" title="文档树">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
+      </button>
+      <button class="act-btn" data-panel="search" title="搜索 ⌘K">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+      <button class="act-btn" data-panel="outline" title="大纲">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+      </button>
+      <button class="act-btn" data-panel="expression" title="表达式">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/></svg>
+      </button>
+      <div class="activity__spacer"></div>
+      <button class="act-btn act-btn--help" id="replayTourBtn" title="新手导览（随时重播）">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.7-2.3 2.1-2.3 3.4"/><circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button class="act-btn" title="设置">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </aside>
+
+    <!-- Toolbar -->
+    <header class="toolbar">
+      <div class="brand">
+        <span class="brand__mark">{}</span>
+        <span>Turbo JSON Viewer</span>
+        <span class="brand__ver">v1.2</span>
+      </div>
+      <div class="toolbar__actions">
+        <div id="targetImportExport" style="display:inline-flex;gap:8px;align-items:center;">
+          <button class="tb-btn">导入 ⌘O</button>
+          <button class="tb-btn doc-only" id="exportBtn">导出 ▾</button>
+        </div>
+        <div class="segmented doc-only" id="targetViewSwitch">
+          <button class="segmented__item is-active">树视图</button>
+          <button class="segmented__item">原文</button>
+        </div>
+        <button class="tb-btn doc-only">全部展开</button>
+        <button class="tb-btn doc-only">全部收起</button>
+      </div>
+    </header>
+
+    <!-- Workspace -->
+    <div class="workspace">
+      <!-- Left Panel: Search -->
+      <aside class="left-panel" id="panelSearch">
+        <div class="panel-head">
+          <span>全文搜索</span>
+          <span style="color:var(--faint);font-family:var(--font-mono)">⌘K</span>
+        </div>
+        <div class="panel-body">
+          <div class="fake-input">
+            <span>搜索键名、值或路径 (如 $.orders[0])</span>
+          </div>
+          <div class="chip-row">
+            <span class="chip">Aa</span>
+            <span class="chip">.*</span>
+            <span class="chip">\b</span>
+            <span class="chip chip--active">全部</span>
+            <span class="chip">键名</span>
+            <span class="chip">值</span>
+            <span class="chip">路径</span>
+          </div>
+          <div style="color:var(--muted);font-size:var(--text-caption);margin-top:8px;">
+            输入关键词即可跨折叠区即时检索整份文档。
+          </div>
+        </div>
+      </aside>
+
+      <!-- Left Panel: Expression -->
+      <aside class="left-panel" id="panelExpression">
+        <div class="panel-head">
+          <span>表达式过滤</span>
+          <span style="color:var(--faint);font-family:var(--font-mono)">JS 子集</span>
+        </div>
+        <div class="panel-body">
+          <div class="expr-box">orders.filter(o =&gt; o.total &gt; 100)</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="color:var(--muted);font-size:var(--text-caption);">严格模式：关</span>
+            <button class="tb-btn tb-btn--primary">执行 ⌘↵</button>
+          </div>
+          <div style="color:var(--muted);font-size:var(--text-caption);margin-top:4px;">
+            示例：<code>orders.map(o =&gt; ({ id: o.order_id, total: o.total }))</code>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main Column -->
+      <main class="main-col">
+        <div class="tab-strip" id="targetTabs">
+          <div class="tab-item">
+            <span>sample-orders.json</span>
+            <span style="color:var(--muted);cursor:pointer;">×</span>
+          </div>
+          <button class="tab-add" title="新建标签导入">+</button>
+        </div>
+
+        <div class="tree-canvas" id="targetTree">
+          <div class="tree-row"><span class="tree-p">▾ {</span><span class="tree-meta">root · 3 项</span></div>
+          <div class="tree-row" style="padding-left:24px;"><span class="tree-k">"service"</span><span class="tree-p">: </span><span class="tree-s">"order-gateway"</span><span class="tree-meta">string</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span></span></div>
+          <div class="tree-row is-selected" style="padding-left:24px;"><span class="tree-k">"request_id"</span><span class="tree-p">: </span><span class="tree-n">297532588187238660</span><span class="tree-meta">number · 无损大整数</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span><span class="row-act">⇠ 原文</span></span></div>
+          <div class="tree-row" style="padding-left:24px;"><span class="tree-p">▾ </span><span class="tree-k">"orders"</span><span class="tree-p">: [</span><span class="tree-meta">array · 5 项</span></div>
+          <div class="tree-row" style="padding-left:44px;"><span class="tree-p">▾ [0] {</span><span class="tree-meta">object · 4 项</span></div>
+          <div class="tree-row" style="padding-left:64px;"><span class="tree-k">"order_id"</span><span class="tree-p">: </span><span class="tree-n">900719925474099312</span><span class="tree-meta">number</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span></span></div>
+          <div class="tree-row" style="padding-left:64px;"><span class="tree-k">"customer"</span><span class="tree-p">: </span><span class="tree-s">"Lin Chen"</span><span class="tree-meta">string</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span></span></div>
+          <div class="tree-row" style="padding-left:64px;"><span class="tree-k">"total"</span><span class="tree-p">: </span><span class="tree-n">249.5</span><span class="tree-meta">number</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span></span></div>
+          <div class="tree-row" style="padding-left:64px;"><span class="tree-k">"paid"</span><span class="tree-p">: </span><span class="tree-b">true</span><span class="tree-meta">boolean</span><span class="tree-actions"><span class="row-act">复制</span><span class="row-act">编辑 F2</span></span></div>
+          <div class="tree-row" style="padding-left:44px;"><span class="tree-p">▸ [1] { … }</span><span class="tree-meta">4 项</span></div>
+          <div class="tree-row" style="padding-left:44px;"><span class="tree-p">▸ [2] { … }</span><span class="tree-meta">4 项</span></div>
+          <div class="tree-row" style="padding-left:44px;"><span class="tree-p">▸ [3] { … }</span><span class="tree-meta">4 项</span></div>
+          <div class="tree-row" style="padding-left:44px;"><span class="tree-p">▸ [4] { … }</span><span class="tree-meta">4 项</span></div>
+        </div>
+
+        <!-- Empty State Overlay -->
+        <div class="empty-overlay is-visible" id="emptyOverlay">
+          <div class="welcome-strip" id="welcomeStrip">
+            <div class="welcome-strip__info">
+              <span class="welcome-strip__dot"></span>
+              <span id="welcomeText">首次使用？花 30 秒看 5 个核心能力（随时可点左下角 ? 重播）</span>
+            </div>
+            <div class="welcome-strip__actions">
+              <button class="tb-btn" id="dismissWelcomeBtn">不再提示</button>
+              <button class="tb-btn tb-btn--primary" id="startTourFromWelcomeBtn">开始导览</button>
+            </div>
+          </div>
+
+          <div class="empty-card">
+            <h1 id="emptyTitle">拖入 JSON，毫秒开始查看</h1>
+            <p id="emptySub">本地只读 · 零网络 · 50 MB 文档常驻 Worker，不卡主线程</p>
+            <div class="dropzone">
+              <div>拖放 JSON 文件到此处，或直接按 <code>⌘V</code> 粘贴</div>
+              <button class="tb-btn">选择文件</button>
+            </div>
+            <button class="empty-sample-link" id="loadSampleBtn">
+              <span>✦</span>
+              <span id="loadSampleText">加载示例 JSON 体验</span>
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Right Rail -->
+      <aside class="rail">
+        <div>
+          <div class="rail-sec__title">选中节点</div>
+          <div class="rail-card">
+            <div class="rail-mono">$.request_id</div>
+            <div style="color:var(--muted)">number · 64-bit 无损整数</div>
+          </div>
+        </div>
+        <div>
+          <div class="rail-sec__title">文档概要</div>
+          <div class="rail-card">
+            <div>节点总数：<strong>34</strong></div>
+            <div>最大深度：<strong>4</strong></div>
+            <div>体积：<strong>2.1 KB</strong></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Status Bar -->
+    <footer class="statusbar">
+      <span>13 行</span>
+      <span>2.1 KB</span>
+      <span style="font-family:var(--font-mono);color:var(--text-2);">$.request_id</span>
+      <span class="statusbar__spacer"></span>
+      <span>本地只读</span>
+    </footer>
+  </div>
+
+  <!-- Spotlight Tour Overlay -->
+  <div class="tour-layer" id="tourLayer" role="dialog" aria-modal="true" aria-label="新手导览">
+    <div class="tour-backdrop" id="tourBackdrop"></div>
+    <div class="tour-spotlight" id="tourSpotlight"></div>
+    <div class="tour-popover" id="tourPopover">
+      <div class="tour-stage" id="tourStage"></div>
+      <div class="tour-content">
+        <div class="tour-meta">
+          <span id="tourCounter">1 / 5</span>
+          <div class="tour-dots" id="tourDots"></div>
+        </div>
+        <h3 class="tour-title" id="tourTitle"></h3>
+        <p class="tour-desc" id="tourDesc"></p>
+      </div>
+      <div class="tour-footer">
+        <button class="tour-skip" id="tourSkipBtn">跳过</button>
+        <div class="tour-nav">
+          <button class="tb-btn" id="tourPrevBtn">上一步</button>
+          <button class="tb-btn tb-btn--primary" id="tourNextBtn">下一步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gallery Overlay (All 5 Popovers Side-by-Side) -->
+  <section class="gallery-overlay" id="galleryOverlay">
+    <div class="gallery-head">
+      <div>
+        <h2 id="galleryHeading">5 步导览弹窗与纯 CSS/SVG 示意动画全览</h2>
+        <p id="gallerySub">可切换顶部「主题」「动效（模拟 prefers-reduced-motion）」「语言」实时检查双主题与无障碍降级效果。</p>
+      </div>
+    </div>
+    <div class="gallery-grid" id="galleryGrid"></div>
+  </section>
+
+  <script>
+    const COPY = {
+      zh: {
+        welcome: '首次使用？花 30 秒看 5 个核心能力（随时可点左下角 ? 重播）',
+        dismiss: '不再提示',
+        start: '开始导览',
+        emptyTitle: '拖入 JSON，毫秒开始查看',
+        emptySub: '本地只读 · 零网络 · 50 MB 文档常驻 Worker，不卡主线程',
+        loadSample: '加载示例 JSON 体验',
+        skip: '跳过',
+        prev: '上一步',
+        next: '下一步',
+        done: '完成',
+        steps: [
+          {
+            id: 'tree',
+            title: '树视图与快捷行操作',
+            desc: '大文档毫秒虚拟化展开；悬停行尾或右键可复制子树 / 规范路径 / 原始值，按 F2 可临时编辑子树（不改源文件）。',
+            target: '#targetTree',
+            panel: null,
+            placement: 'right',
+          },
+          {
+            id: 'search',
+            title: '全文搜索（⌘K）',
+            desc: '跨折叠区瞬时检索键名、值与规范路径（如 $.orders[0]），支持大小写、正则、全字匹配与结果逐条隐藏。',
+            target: '#panelSearch',
+            panel: 'search',
+            placement: 'right',
+          },
+          {
+            id: 'expr',
+            title: 'JS 表达式过滤与投影',
+            desc: '直接写熟悉的 JS 表达式（如 orders.filter(...)）裁剪数据，结果仍可树形浏览、导出，并一键跳回原文档节点。',
+            target: '#panelExpression',
+            panel: 'expression',
+            placement: 'right',
+          },
+          {
+            id: 'raw',
+            title: '原文视图与双向联动',
+            desc: '一键切到原文视图查看原始文本，行尾支持树 ↔ 原文双向精准互跳；同时支持 64 位大整数无损展示与截断 JSON 自动修复。',
+            target: '#targetViewSwitch',
+            panel: null,
+            placement: 'bottom',
+          },
+          {
+            id: 'import',
+            title: '多种导入、多标签与无损导出',
+            desc: '在文档视图内直接按 ⌘V 粘贴或拖入即可弹窗导入；也支持多标签并行、无损导出，以及在任意网页选中 JSON 右键一步打开。',
+            target: '#targetImportExport',
+            panel: null,
+            placement: 'bottom',
+          },
+        ],
+      },
+      en: {
+        welcome: 'New here? Take a 30s tour of 5 core features (replay anytime via ? below)',
+        dismiss: 'Dismiss',
+        start: 'Start tour',
+        emptyTitle: 'Drop in JSON and view in milliseconds',
+        emptySub: 'Local & read-only · zero network · 50 MB docs stay resident in a Worker',
+        loadSample: 'Try sample JSON',
+        skip: 'Skip',
+        prev: 'Back',
+        next: 'Next',
+        done: 'Done',
+        steps: [
+          {
+            id: 'tree',
+            title: 'Tree View & Quick Row Actions',
+            desc: 'Virtualized rendering for huge files. Hover or right-click any row to copy JSON, canonical path, or raw value; press F2 for scratch subtree edits.',
+            target: '#targetTree',
+            panel: null,
+            placement: 'right',
+          },
+          {
+            id: 'search',
+            title: 'Full-Text & Path Search (⌘K)',
+            desc: 'Search keys, values, and canonical path suffixes (e.g. $.orders[0]) across collapsed subtrees with regex, whole-word, and per-hit hiding.',
+            target: '#panelSearch',
+            panel: 'search',
+            placement: 'right',
+          },
+          {
+            id: 'expr',
+            title: 'JS Expression Filtering',
+            desc: 'Filter or project data with familiar JS expressions like orders.filter(...). Browse, export results, and jump right back to origin nodes.',
+            target: '#panelExpression',
+            panel: 'expression',
+            placement: 'right',
+          },
+          {
+            id: 'raw',
+            title: 'Raw View & Bidirectional Sync',
+            desc: 'Switch to raw source text anytime and jump accurately between Tree and Raw lines. BigInt numbers stay lossless and truncated JSON auto-repairs.',
+            target: '#targetViewSwitch',
+            panel: null,
+            placement: 'bottom',
+          },
+          {
+            id: 'import',
+            title: 'Fast Multi-Import, Tabs & Export',
+            desc: 'Press ⌘V or drop files directly inside any open view to import via quick confirm; manage multi-tabs, export losslessly, or right-click selected JSON on any webpage.',
+            target: '#targetImportExport',
+            panel: null,
+            placement: 'bottom',
+          },
+        ],
+      },
+    };
+
+    /* 5 Pure CSS + Inline SVG Schematic Micro-Animations */
+    function getStepSvg(id) {
+      if (id === 'tree') {
+        return `
+        <svg class="anim-svg" viewBox="0 0 320 132" aria-hidden="true">
+          <rect x="12" y="10" width="296" height="112" rx="8" class="a-panel"/>
+          <!-- Row 1 (hovered) -->
+          <rect x="18" y="28" width="284" height="22" rx="4" fill="var(--bg-selected)" class="s1-hl"/>
+          <text x="26" y="42" class="a-key">"order_id":</text>
+          <text x="92" y="42" class="a-num">297532588187238660</text>
+          <!-- Floating row action bar -->
+          <g class="s1-act">
+            <rect x="224" y="31" width="32" height="16" rx="4" class="a-elev"/>
+            <text x="232" y="42" class="a-muted">复制</text>
+            <rect x="260" y="31" width="36" height="16" rx="4" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+            <text x="267" y="42" class="a-accent-text">✎ F2</text>
+          </g>
+          <!-- Row 2 & 3 -->
+          <text x="26" y="64" class="a-key">"customer":</text>
+          <text x="94" y="64" class="a-str">"Lin Chen"</text>
+          <text x="26" y="86" class="a-key">"paid":</text>
+          <text x="72" y="86" class="a-num">true</text>
+          <text x="26" y="108" class="a-key">"items":</text>
+          <text x="78" y="108" class="a-mono-muted">[ 5 项 ]</text>
+          <!-- Mini F2 edit popup -->
+          <g class="s1-modal">
+            <rect x="112" y="56" width="184" height="58" rx="7" class="a-elev" stroke="var(--accent)"/>
+            <text x="122" y="71" class="a-accent-text">临时编辑子树 · F2</text>
+            <rect x="122" y="77" width="164" height="28" rx="4" class="a-input"/>
+            <text x="128" y="94" class="a-num">297532588187238660</text>
+          </g>
+          <!-- Cursor dot -->
+          <g class="s1-cursor">
+            <circle cx="0" cy="0" r="5" fill="var(--accent)" opacity="0.28"/>
+            <circle cx="0" cy="0" r="2.5" fill="var(--accent)"/>
+          </g>
+        </svg>`;
+      }
+
+      if (id === 'search') {
+        return `
+        <svg class="anim-svg" viewBox="0 0 320 132" aria-hidden="true">
+          <rect x="12" y="10" width="296" height="112" rx="8" class="a-panel"/>
+          <!-- Search input -->
+          <rect x="22" y="20" width="212" height="24" rx="5" class="a-input" stroke="var(--accent)"/>
+          <g class="s2-query">
+            <text x="30" y="35" class="a-text" style="font-family:var(--font-mono)">$.orders[0].total</text>
+          </g>
+          <!-- Mode chips -->
+          <rect x="240" y="20" width="26" height="24" rx="5" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+          <text x="247" y="35" class="a-accent-text">.*</text>
+          <rect x="270" y="20" width="28" height="24" rx="5" class="a-elev"/>
+          <text x="277" y="35" class="a-muted">\b</text>
+          <!-- Result rows -->
+          <g class="s2-hit1">
+            <rect x="22" y="52" width="276" height="20" rx="4" fill="var(--hit-bg)" stroke="var(--hit-border)"/>
+          </g>
+          <text x="30" y="65" class="a-key">$.orders[0].total</text>
+          <text x="256" y="65" class="a-num">249.5</text>
+
+          <g class="s2-hit2">
+            <rect x="22" y="75" width="276" height="20" rx="4" fill="var(--hit-bg)" stroke="var(--hit-border)"/>
+          </g>
+          <text x="30" y="88" class="a-key">$.orders[2].total</text>
+          <text x="256" y="88" class="a-num">512.0</text>
+
+          <text x="30" y="110" class="a-mono-muted">$.orders[3].paid · false</text>
+          <!-- Focus indicator bar -->
+          <rect x="18" y="54" width="2.5" height="16" rx="1.5" class="a-accent s2-focus"/>
+        </svg>`;
+      }
+
+      if (id === 'expr') {
+        return `
+        <svg class="anim-svg" viewBox="0 0 320 132" aria-hidden="true">
+          <rect x="12" y="10" width="296" height="112" rx="8" class="a-panel"/>
+          <!-- Expression bar -->
+          <rect x="22" y="18" width="224" height="22" rx="5" class="a-input" stroke="var(--accent-border)"/>
+          <text x="29" y="32" class="a-str" style="font-size:9px">orders.filter(o =&gt; o.total &gt; 100)</text>
+          <g class="s3-run">
+            <rect x="252" y="18" width="46" height="22" rx="5" class="a-accent"/>
+            <text x="263" y="32" class="a-on-accent">执行</text>
+          </g>
+          <!-- Rows before/after filter -->
+          <rect x="22" y="48" width="276" height="18" rx="4" fill="var(--bg-selected)"/>
+          <text x="30" y="60" class="a-key">[0] total:</text>
+          <text x="92" y="60" class="a-num">249.5</text>
+          <text x="224" y="60" class="a-accent-text s3-origin">← $.orders[0]</text>
+
+          <g class="s3-drop">
+            <rect x="22" y="69" width="276" height="18" rx="4" class="a-input"/>
+            <text x="30" y="81" class="a-mono-muted">[1] total: 42.0  (已过滤)</text>
+          </g>
+
+          <g class="s3-keep">
+            <rect x="22" y="90" width="276" height="18" rx="4" fill="var(--bg-selected)"/>
+            <text x="30" y="102" class="a-key">[2] total:</text>
+            <text x="92" y="102" class="a-num">512.0</text>
+            <text x="224" y="102" class="a-accent-text s3-origin">← $.orders[2]</text>
+          </g>
+        </svg>`;
+      }
+
+      if (id === 'raw') {
+        return `
+        <svg class="anim-svg" viewBox="0 0 320 132" aria-hidden="true">
+          <rect x="12" y="10" width="296" height="112" rx="8" class="a-panel"/>
+          <!-- Segmented switch -->
+          <rect x="118" y="18" width="84" height="20" rx="5" class="a-input"/>
+          <rect x="120" y="20" width="40" height="16" rx="4" fill="var(--accent-soft)" stroke="var(--accent-border)" class="s4-seg"/>
+          <text x="131" y="31" class="a-text">树</text>
+          <text x="170" y="31" class="a-text">原文</text>
+
+          <!-- Tree state -->
+          <g class="s4-tree">
+            <rect x="22" y="48" width="276" height="64" rx="5" class="a-input"/>
+            <rect x="26" y="66" width="268" height="20" rx="4" fill="var(--bg-selected)" class="s4-glow"/>
+            <text x="34" y="61" class="a-mono-muted">▾ {</text>
+            <text x="44" y="79" class="a-key">"order_id":</text>
+            <text x="112" y="79" class="a-num">900719925474099312</text>
+            <text x="44" y="99" class="a-key">"total":</text>
+            <text x="92" y="99" class="a-num">249.5</text>
+          </g>
+
+          <!-- Raw state -->
+          <g class="s4-raw">
+            <rect x="22" y="48" width="276" height="64" rx="5" class="a-input"/>
+            <text x="30" y="62" class="a-mono-muted">13  {</text>
+            <rect x="26" y="68" width="268" height="20" rx="4" fill="var(--bg-selected)"/>
+            <text x="30" y="81" class="a-mono-muted">14</text>
+            <text x="48" y="81" class="a-key">"order_id":</text>
+            <text x="114" y="81" class="a-num">900719925474099312</text>
+            <g class="s4-jump">
+              <rect x="238" y="70" width="52" height="16" rx="4" class="a-accent"/>
+              <text x="245" y="81" class="a-on-accent">⇢ 跳树</text>
+            </g>
+            <text x="30" y="101" class="a-mono-muted">15    "total": 249.5</text>
+          </g>
+        </svg>`;
+      }
+
+      // import
+      return `
+      <svg class="anim-svg" viewBox="0 0 320 132" aria-hidden="true">
+        <rect x="12" y="10" width="296" height="112" rx="8" class="a-panel"/>
+        <!-- Mini tab strip -->
+        <rect x="18" y="16" width="84" height="18" rx="4" class="a-elev"/>
+        <text x="26" y="28" class="a-mono-muted">sample.json</text>
+        <g class="s5-tab">
+          <rect x="106" y="16" width="90" height="18" rx="4" fill="var(--accent-soft)" stroke="var(--accent)"/>
+          <text x="114" y="28" class="a-accent-text">pasted.json ×</text>
+        </g>
+
+        <!-- Keycap Cmd+V -->
+        <g class="s5-key">
+          <rect x="24" y="46" width="44" height="24" rx="5" class="a-elev" stroke="var(--accent-border)"/>
+          <text x="35" y="62" class="a-accent-text" style="font-size:10px">⌘V</text>
+        </g>
+        <text x="24" y="86" class="a-muted">视图内直粘</text>
+        <text x="24" y="102" class="a-muted">或网页选区右键</text>
+
+        <!-- Pending confirm card -->
+        <g class="s5-confirm">
+          <rect x="92" y="44" width="206" height="66" rx="7" class="a-elev" stroke="var(--accent)"/>
+          <text x="104" y="61" class="a-text" style="font-weight:600">待导入 · pasted.json</text>
+          <text x="256" y="61" class="a-muted">14 KB</text>
+          <rect x="126" y="76" width="66" height="22" rx="5" class="a-panel"/>
+          <text x="139" y="90" class="a-muted">替换当前</text>
+          <rect x="198" y="76" width="90" height="22" rx="5" class="a-accent"/>
+          <text x="208" y="90" class="a-on-accent">在新标签打开</text>
+        </g>
+      </svg>`;
+    }
+
+    // ================= State & Wiring =================
+    let lang = 'zh';
+    let stepIndex = 0;
+    let tourActive = false;
+
+    const el = {
+      emptyOverlay: document.getElementById('emptyOverlay'),
+      welcomeStrip: document.getElementById('welcomeStrip'),
+      tourLayer: document.getElementById('tourLayer'),
+      tourSpotlight: document.getElementById('tourSpotlight'),
+      tourPopover: document.getElementById('tourPopover'),
+      tourStage: document.getElementById('tourStage'),
+      tourCounter: document.getElementById('tourCounter'),
+      tourDots: document.getElementById('tourDots'),
+      tourTitle: document.getElementById('tourTitle'),
+      tourDesc: document.getElementById('tourDesc'),
+      tourSkipBtn: document.getElementById('tourSkipBtn'),
+      tourPrevBtn: document.getElementById('tourPrevBtn'),
+      tourNextBtn: document.getElementById('tourNextBtn'),
+      panelSearch: document.getElementById('panelSearch'),
+      panelExpression: document.getElementById('panelExpression'),
+      tabStrip: document.getElementById('targetTabs'),
+      galleryOverlay: document.getElementById('galleryOverlay'),
+      galleryGrid: document.getElementById('galleryGrid'),
+    };
+
+    function setDocMode(hasDoc) {
+      el.emptyOverlay.classList.toggle('is-visible', !hasDoc);
+      el.tabStrip.classList.toggle('is-hidden', !hasDoc);
+      document.querySelectorAll('.doc-only').forEach((n) => n.classList.toggle('is-hidden', !hasDoc));
+    }
+
+    function setLeftPanel(panel) {
+      el.panelSearch.classList.toggle('is-open', panel === 'search');
+      el.panelExpression.classList.toggle('is-open', panel === 'expression');
+      document.querySelectorAll('.act-btn[data-panel]').forEach((btn) => {
+        const active = panel ? btn.dataset.panel === panel : btn.dataset.panel === 'doc';
+        btn.classList.toggle('is-active', active);
+      });
+    }
+
+    function setActiveProtoBtn(id) {
+      ['btnModeEmpty', 'btnModeTour', 'btnModeGallery'].forEach((k) => {
+        document.getElementById(k).classList.toggle('is-active', k === id);
+      });
+    }
+
+    function positionSpotlight(step) {
+      const target = document.querySelector(step.target);
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const topOffset = 40; // proto bar height
+      const pad = 6;
+      const sTop = Math.max(4, rect.top - topOffset - pad);
+      const sLeft = Math.max(4, rect.left - pad);
+      const sWidth = rect.width + pad * 2;
+      const sHeight = rect.height + pad * 2;
+
+      el.tourSpotlight.style.top = `${sTop}px`;
+      el.tourSpotlight.style.left = `${sLeft}px`;
+      el.tourSpotlight.style.width = `${sWidth}px`;
+      el.tourSpotlight.style.height = `${sHeight}px`;
+
+      const popW = 360;
+      const popH = 316;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight - topOffset;
+      let pTop = sTop;
+      let pLeft = sLeft + sWidth + 16;
+
+      if (step.placement === 'bottom' || pLeft + popW > vw - 16) {
+        pTop = sTop + sHeight + 14;
+        pLeft = Math.min(Math.max(16, sLeft + sWidth / 2 - popW / 2), vw - popW - 16);
+      }
+      if (pTop + popH > vh - 16) {
+        pTop = Math.max(16, vh - popH - 16);
+      }
+      // For step 1 (wide tree), place nicely on right inside viewport
+      if (step.id === 'tree') {
+        pLeft = Math.max(16, vw - popW - 36);
+        pTop = Math.max(24, sTop + 24);
+      }
+
+      el.tourPopover.style.top = `${pTop}px`;
+      el.tourPopover.style.left = `${pLeft}px`;
+    }
+
+    function renderTourStep() {
+      const c = COPY[lang];
+      const step = c.steps[stepIndex];
+      setLeftPanel(step.panel);
+
+      el.tourStage.innerHTML = getStepSvg(step.id);
+      el.tourCounter.textContent = `${stepIndex + 1} / ${c.steps.length}`;
+      el.tourDots.innerHTML = c.steps
+        .map((_, i) => `<span class="tour-dot ${i === stepIndex ? 'is-active' : ''}"></span>`)
+        .join('');
+      el.tourTitle.textContent = step.title;
+      el.tourDesc.textContent = step.desc;
+      el.tourSkipBtn.textContent = c.skip;
+      el.tourPrevBtn.textContent = c.prev;
+      el.tourPrevBtn.style.visibility = stepIndex === 0 ? 'hidden' : 'visible';
+      el.tourNextBtn.textContent = stepIndex === c.steps.length - 1 ? c.done : c.next;
+
+      requestAnimationFrame(() => positionSpotlight(step));
+    }
+
+    function startTour(index = 0) {
+      el.galleryOverlay.classList.remove('is-visible');
+      setDocMode(true);
+      stepIndex = index;
+      tourActive = true;
+      el.tourLayer.classList.add('is-active');
+      setActiveProtoBtn('btnModeTour');
+      renderTourStep();
+    }
+
+    function endTour(resetClean = true) {
+      tourActive = false;
+      el.tourLayer.classList.remove('is-active');
+      if (resetClean) setLeftPanel(null);
+    }
+
+    function renderGallery() {
+      const c = COPY[lang];
+      el.galleryGrid.innerHTML = c.steps
+        .map(
+          (step, i) => `
+          <article class="tour-popover">
+            <div class="tour-stage">${getStepSvg(step.id)}</div>
+            <div class="tour-content">
+              <div class="tour-meta">
+                <span>${i + 1} / ${c.steps.length}</span>
+                <div class="tour-dots">${c.steps.map((_, j) => `<span class="tour-dot ${j === i ? 'is-active' : ''}"></span>`).join('')}</div>
+              </div>
+              <h3 class="tour-title">${step.title}</h3>
+              <p class="tour-desc">${step.desc}</p>
+            </div>
+            <div class="tour-footer">
+              <span style="font-size:var(--text-micro);color:var(--faint)">Step ${i + 1}</span>
+              <button class="tb-btn" onclick="startTour(${i})">在工作台定位预览 →</button>
+            </div>
+          </article>`
+        )
+        .join('');
+    }
+
+    function applyLang() {
+      const c = COPY[lang];
+      document.getElementById('welcomeText').textContent = c.welcome;
+      document.getElementById('dismissWelcomeBtn').textContent = c.dismiss;
+      document.getElementById('startTourFromWelcomeBtn').textContent = c.start;
+      document.getElementById('emptyTitle').textContent = c.emptyTitle;
+      document.getElementById('emptySub').textContent = c.emptySub;
+      document.getElementById('loadSampleText').textContent = c.loadSample;
+      if (tourActive) renderTourStep();
+      renderGallery();
+    }
+
+    // Event bindings
+    document.getElementById('btnModeEmpty').addEventListener('click', () => {
+      endTour(true);
+      el.galleryOverlay.classList.remove('is-visible');
+      el.welcomeStrip.classList.remove('is-hidden');
+      setDocMode(false);
+      setActiveProtoBtn('btnModeEmpty');
+    });
+    document.getElementById('btnModeTour').addEventListener('click', () => startTour(0));
+    document.getElementById('btnModeGallery').addEventListener('click', () => {
+      endTour(true);
+      renderGallery();
+      el.galleryOverlay.classList.add('is-visible');
+      setActiveProtoBtn('btnModeGallery');
+    });
+
+    document.getElementById('startTourFromWelcomeBtn').addEventListener('click', () => startTour(0));
+    document.getElementById('dismissWelcomeBtn').addEventListener('click', () => {
+      el.welcomeStrip.classList.add('is-hidden');
+    });
+    document.getElementById('loadSampleBtn').addEventListener('click', () => setDocMode(true));
+    document.getElementById('replayTourBtn').addEventListener('click', () => startTour(0));
+
+    el.tourSkipBtn.addEventListener('click', () => endTour(true));
+    document.getElementById('tourBackdrop').addEventListener('click', () => endTour(true));
+    el.tourPrevBtn.addEventListener('click', () => {
+      if (stepIndex > 0) { stepIndex--; renderTourStep(); }
+    });
+    el.tourNextBtn.addEventListener('click', () => {
+      if (stepIndex < COPY[lang].steps.length - 1) { stepIndex++; renderTourStep(); }
+      else endTour(true);
+    });
+
+    document.getElementById('btnTheme').addEventListener('click', (e) => {
+      const html = document.documentElement;
+      const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+      html.dataset.theme = next;
+      e.currentTarget.textContent = next === 'dark' ? '主题：深色' : '主题：亮色';
+    });
+
+    document.getElementById('btnMotion').addEventListener('click', (e) => {
+      const html = document.documentElement;
+      const reduced = html.dataset.reducedMotion === 'true';
+      html.dataset.reducedMotion = reduced ? 'false' : 'true';
+      e.currentTarget.textContent = reduced ? '动效：开启' : '动效：静态降级';
+    });
+
+    document.getElementById('btnLang').addEventListener('click', (e) => {
+      lang = lang === 'zh' ? 'en' : 'zh';
+      e.currentTarget.textContent = lang === 'zh' ? '语言：中文' : 'Lang: EN';
+      applyLang();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (!tourActive) return;
+      if (e.key === 'Escape') endTour(true);
+      else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+        if (stepIndex < COPY[lang].steps.length - 1) { stepIndex++; renderTourStep(); }
+        else endTour(true);
+      } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
+        stepIndex--; renderTourStep();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (tourActive) positionSpotlight(COPY[lang].steps[stepIndex]);
+    });
+
+    // Initial state: Empty state with non-blocking welcome strip
+    setDocMode(false);
+    applyLang();
+  </script>
+</body>
+</html>
