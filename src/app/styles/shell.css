@@ -556,7 +556,40 @@ body[data-panel="settings"] .empty__inner {
 .empty__error[hidden],
 .empty__pending[hidden],
 .empty__busy[hidden],
-.empty__close[hidden] { display: none; }
+.empty__close[hidden],
+.empty__welcome[hidden] { display: none; }
+/* 首次空态非阻断欢迎条 + 常驻示例入口（ADR-0032）：只在 initial 空态出现 */
+.empty__welcome {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  text-align: left;
+  font-size: var(--text-small);
+  color: var(--text-2);
+}
+.empty__welcome-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.empty__welcome-text { flex: 1 1 auto; min-width: 0; }
+.empty__welcome-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.empty__sample {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+.empty__sample-btn { font-size: var(--text-small); }
+.empty:not([data-mode="initial"]) .empty__welcome,
+.empty:not([data-mode="initial"]) .empty__sample { display: none; }
 .empty:is([data-mode="replace"], [data-mode="new-tab"]) .dropzone {
   min-height: 128px;
   border-radius: var(--radius-md, 8px);

@@ -240,4 +240,11 @@ export const app: Record<keyof AppMessages, Message> = {
   'app.toast.locateNoTree': '树里找不到对应节点',
   'app.toast.locateEditedAncestor': '该位置已被临时修改，已定位到最近的祖先',
   'app.error.lineSuffix': '（第 {line} 行）',
+
+  /* ---------------- 新手导览（ADR-0032） ---------------- */
+  'app.onboarding.replay': '新手导览',
+  'app.onboarding.welcome': '首次使用？花 30 秒了解 5 个核心能力',
+  'app.onboarding.start': '开始导览',
+  'app.onboarding.dismiss': '不再提示',
+  'app.onboarding.trySample': '加载示例 JSON 体验',
 };

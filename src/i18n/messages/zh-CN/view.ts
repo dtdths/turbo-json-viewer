@@ -203,4 +203,41 @@ export const view: Record<keyof ViewMessages, Message> = {
   'view.location.line': '（第 {line} 行）',
   'view.location.lineColumn': '（第 {line} 行第 {column} 列）',
   'view.location.marker': '（第 ',
+
+  /* ---------------- 新手导览（ADR-0032） ---------------- */
+  'view.onboarding.dialog': '新手导览',
+  'view.onboarding.skip': '跳过',
+  'view.onboarding.prev': '上一步',
+  'view.onboarding.next': '下一步',
+  'view.onboarding.done': '完成',
+  'view.onboarding.step.tree.title': '树视图与快捷行操作',
+  'view.onboarding.step.tree.desc':
+    '大文档毫秒级虚拟化展开；悬停或右键任意行可复制（4 种格式）、批量展开/收起子树、单节点子键排序，或按 F2 临时编辑子树（不改源文件）。',
+  'view.onboarding.step.search.title': '全文搜索（⌘K）',
+  'view.onboarding.step.search.desc':
+    '跨折叠区瞬时检索键名、值与规范路径（如 $.orders[0]），支持大小写、正则、全字匹配与结果逐条隐藏。',
+  'view.onboarding.step.expr.title': 'JS 表达式过滤与投影',
+  'view.onboarding.step.expr.desc':
+    '直接写熟悉的 JS 表达式（如 orders.filter(...)）裁剪数据，结果仍可树形浏览、导出，并一键跳回原文档节点。',
+  'view.onboarding.step.raw.title': '原文视图与双向联动',
+  'view.onboarding.step.raw.desc':
+    '一键切到原文视图查看原始文本，行尾支持树 ↔ 原文精准互跳；同时支持 64 位大整数无损展示与截断 JSON 自动修复。',
+  'view.onboarding.step.import.title': '多种导入、多标签与无损导出',
+  'view.onboarding.step.import.desc':
+    '在文档视图内直接按 ⌘V 粘贴或拖入即可弹窗导入；支持多标签并行、无损导出，以及在任意网页选中 JSON 右键一步打开。',
+  'view.onboarding.svg.copy': '复制',
+  'view.onboarding.svg.ctxCopy': '复制子树 / 路径',
+  'view.onboarding.svg.ctxSubtree': '展开整棵子树',
+  'view.onboarding.svg.ctxSort': '子键升序排序',
+  'view.onboarding.svg.ctxEdit': '编辑 JSON · F2',
+  'view.onboarding.svg.run': '执行',
+  'view.onboarding.svg.filtered': '(已过滤)',
+  'view.onboarding.svg.tree': '树',
+  'view.onboarding.svg.raw': '原文',
+  'view.onboarding.svg.jumpTree': '⇢ 跳树',
+  'view.onboarding.svg.pasteHint': '视图内直粘',
+  'view.onboarding.svg.selectionHint': '或网页选区右键',
+  'view.onboarding.svg.pendingTitle': '待导入 · pasted.json',
+  'view.onboarding.svg.replace': '替换当前',
+  'view.onboarding.svg.newTab': '在新标签打开',
 };

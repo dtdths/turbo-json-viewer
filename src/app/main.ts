@@ -12,6 +12,7 @@ import '../view/panels/settings-panel.css';
 import '../view/panels/expression-panel.css';
 import '../view/panels/profile-panel.css';
 import '../view/raw/raw-view.css';
+import '../view/onboarding/onboarding-tour.css';
 
 import { createWorkerCore } from './transport/worker-transport';
 import { RowWindowSource } from '../viewmodel/row-window-source';
@@ -43,6 +44,7 @@ import { ExpressionWorkspace } from './expression-workspace';
 import { incomingTokenFromHash, suspectedTruncated, takeIncoming } from './incoming-selection';
 import { incomingErrorText } from '../view/incoming-copy';
 import type { IncomingStore } from '../shared/incoming';
+import type { OnboardingTourController } from '../view/onboarding/onboarding-tour';
 import { LARGE_DOC_WARN_BYTES } from '../protocol/versions';
 import { parentPath, ROOT_PATH } from '../shared/path';
 import {
@@ -577,6 +579,7 @@ function restoreActiveTabView(): void {
 /** 切标签：存档旧标签 → 换绑定 → 重绘（不关根、不重解析，ADR-0009 §3）。 */
 function switchTab(id: string): void {
   if (id === workspace.activeId) return;
+  if (tour?.isActive() && id !== sampleTabId) tour.stop('abort');
   if (activeTab()) {
     // 表达式结果视图是文档级临时视图：切走先回文档树（结果保留在本标签存档，重进可恢复）
     if (expression.active) expression.back({ silent: true });
@@ -614,6 +617,10 @@ async function closeTab(id: string, opts: { force?: boolean } = {}): Promise<voi
   const wasActive = workspace.activeId === id;
   const result = workspace.remove(id);
   if (!result) return;
+  if (id === sampleTabId) {
+    sampleTabId = null;
+    tour?.stop('abort');
+  }
   // closeRoot 幂等（未知根回 closed:false）；失败不阻断关闭
   void core.closeRoot(result.removed.rootId).catch(() => undefined);
   // 关到只剩 1 个 → 标签条隐藏：焦点必须离开被移除的标签，回树（a11y）
@@ -671,6 +678,7 @@ function enterEmptyState(): void {
   viewRawBtn.setAttribute('aria-pressed', 'false');
   // 导入层回初始空态（渲染 + 显示；入场自动重播）
   importLayer.showInitial();
+  syncWelcomeStrip(false);
   setExportButtonsDisabled(true);
   expandAllBtn.disabled = true;
   collapseAllBtn.disabled = true;
@@ -1343,7 +1351,14 @@ function onLoaded(reply: LoadReply, target: 'replace' | 'new-tab'): void {
   }
   workspace.activate(tab.id);
   // 4) 替换场景：复用 runtime，但必须清掉上一份文档的全部状态
-  if (replaceTarget) resetTabStateForNewDoc(tab);
+  if (replaceTarget) {
+    resetTabStateForNewDoc(tab);
+    if (replaceTarget.id === sampleTabId) {
+      sampleTabId = null;
+      tour?.stop('abort');
+    }
+  }
+  if (!welcomeStrip.hidden) dismissOnboarding();
   bindTab(tab);
   editingPath = null;
   subtreeEditor.close();
@@ -1406,6 +1421,7 @@ document.addEventListener('paste', (event: ClipboardEvent) => {
   if (mode === 'pending') return;
   event.preventDefault();
   if (mode === 'initial') {
+    tour?.stop('abort');
     importLayer.openPending({ kind: 'text', text, name: t('app.clipboardFile') });
     return;
   }
@@ -1440,10 +1456,12 @@ window.addEventListener('drop', (event: DragEvent) => {
     return;
   }
   // 文档视图内拖放（#47 #2）：打开**精简确认层**，两个落点由用户当场选
+  tour?.stop('abort');
   importLayer.openPending({ kind: 'file', file });
 });
 
 importBtn.addEventListener('click', () => {
+  tour?.stop('abort');
   if (session.rootId) importLayer.open();
   else fileInput.click();
 });
@@ -2620,6 +2638,7 @@ window.addEventListener('keydown', (event: KeyboardEvent) => {
   if (mod && key === 'o') {
     if (!session.rootId) return;
     event.preventDefault();
+    tour?.stop('abort');
     if (event.shiftKey) importLayer.openNewTab();
     else importLayer.open();
     return;
@@ -3153,6 +3172,7 @@ function rerenderChrome(): void {
     searchState.markPatternError(patternErrorText(searchPatternCore));
     renderSearch();
   }
+  tour?.refreshLocale();
   // 入口层：状态机出 view（key 不是文案），adapter 重画即完成本地化（ADR-0026 §3）
   importLayer.relabel();
 }
@@ -3554,6 +3574,68 @@ void syncSortOrder(settings.get('sortOrder'));
 /* 首帧动态文案按当前 locale 回填（空态标题/副标题、编辑角标、状态栏；ADR-0026 §3）。
  * page.html 的静态文案已由文件顶部的 applyStaticMessages() 回填。 */
 renderInitialChrome();
+
+/* ---------------- 新手导览与内置示例文档（ADR-0032，懒加载） ---------------- */
+let sampleTabId: string | null = null;
+let tour: OnboardingTourController | null = null;
+const tourBtn = document.getElementById('tourBtn') as HTMLButtonElement;
+const welcomeStrip = document.getElementById('welcomeStrip') as HTMLElement;
+const welcomeStart = document.getElementById('welcomeStart') as HTMLButtonElement;
+const welcomeDismiss = document.getElementById('welcomeDismiss') as HTMLButtonElement;
+const trySampleBtn = document.getElementById('trySampleBtn') as HTMLButtonElement;
+
+function dismissOnboarding(): void {
+  welcomeStrip.hidden = true;
+  if (!settings.uiState().onboardingDone) settings.setUi({ onboardingDone: true });
+}
+
+function syncWelcomeStrip(hasIncoming = false): void {
+  welcomeStrip.hidden = hasIncoming || workspace.activeId !== null || settings.uiState().onboardingDone;
+}
+
+async function loadSampleTab(): Promise<boolean> {
+  if (sampleTabId && workspace.get(sampleTabId)) {
+    switchTab(sampleTabId);
+    return true;
+  }
+  if (workspace.activeId !== null && !workspace.view().canAdd) {
+    showToast(t('app.tabs.limit', { n: workspace.max }), 3000, 'error');
+    return false;
+  }
+  const { SAMPLE_DOC_JSON, SAMPLE_DOC_NAME } = await import('../view/onboarding/sample-doc');
+  const outcome = await importBuffer('file', SAMPLE_DOC_JSON, SAMPLE_DOC_NAME, 'new-tab');
+  if (outcome !== 'ok') return false;
+  sampleTabId = workspace.activeId;
+  return true;
+}
+
+async function startOnboardingTour(): Promise<void> {
+  dismissOnboarding();
+  const ready = await loadSampleTab();
+  if (!ready) return;
+  if (!tour) {
+    const { createOnboardingTour } = await import('../view/onboarding/onboarding-tour');
+    tour = createOnboardingTour({
+      setPanel: (panel) => setPanel(panel),
+      setViewMode: (mode) => {
+        void setViewMode(mode, { persist: false });
+      },
+      onEnd: () => focusTree(),
+    });
+  }
+  tour.start(0);
+}
+
+welcomeStart.addEventListener('click', () => void startOnboardingTour());
+welcomeDismiss.addEventListener('click', dismissOnboarding);
+trySampleBtn.addEventListener('click', () => {
+  dismissOnboarding();
+  void loadSampleTab();
+});
+tourBtn.addEventListener('click', () => void startOnboardingTour());
+
+const hasIncomingOnBoot = incomingTokenFromHash(location.hash) !== null;
+syncWelcomeStrip(hasIncomingOnBoot);
 
 /* 页面选区导入（#57 / ADR-0031）：右键菜单投递的 token 在 URL hash 里，读一次即删。 */
 void consumeIncomingSelection();

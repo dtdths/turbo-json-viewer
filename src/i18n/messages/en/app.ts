@@ -266,6 +266,13 @@ export const app = {
   'app.toast.locateNoTree': 'The matching node was not found in the tree',
   'app.toast.locateEditedAncestor': 'That position was edited; located the nearest ancestor',
   'app.error.lineSuffix': ' (line {line})',
+
+  /* ---------------- 新手导览（ADR-0032） ---------------- */
+  'app.onboarding.replay': 'Onboarding tour',
+  'app.onboarding.welcome': 'New here? Take a 30s tour of 5 core features',
+  'app.onboarding.start': 'Start tour',
+  'app.onboarding.dismiss': 'Dismiss',
+  'app.onboarding.trySample': 'Try sample JSON',
 } as const;
 
 export type AppMessages = typeof app;

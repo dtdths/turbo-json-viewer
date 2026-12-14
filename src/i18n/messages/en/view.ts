@@ -206,6 +206,43 @@ export const view = {
   'view.location.lineColumn': ' (line {line}, column {column})',
   /** 已含位置后缀的探测前缀（避免重复拼接） */
   'view.location.marker': ' (line ',
+
+  /* ---------------- 新手导览（ADR-0032） ---------------- */
+  'view.onboarding.dialog': 'Onboarding tour',
+  'view.onboarding.skip': 'Skip',
+  'view.onboarding.prev': 'Back',
+  'view.onboarding.next': 'Next',
+  'view.onboarding.done': 'Done',
+  'view.onboarding.step.tree.title': 'Tree View & Quick Row Actions',
+  'view.onboarding.step.tree.desc':
+    'Virtualized rendering for huge files. Hover or right-click any row to copy (4 formats), expand/collapse subtrees, sort object keys, or press F2 for scratch edits.',
+  'view.onboarding.step.search.title': 'Full-Text & Path Search (⌘K)',
+  'view.onboarding.step.search.desc':
+    'Search keys, values, and canonical path suffixes (e.g. $.orders[0]) across collapsed subtrees with regex, whole-word, and per-hit hiding.',
+  'view.onboarding.step.expr.title': 'JS Expression Filtering',
+  'view.onboarding.step.expr.desc':
+    'Filter or project data with familiar JS expressions like orders.filter(...). Browse, export results, and jump right back to origin nodes.',
+  'view.onboarding.step.raw.title': 'Raw View & Bidirectional Sync',
+  'view.onboarding.step.raw.desc':
+    'Switch to raw source text anytime and jump accurately between Tree and Raw lines. 64-bit integers stay lossless and truncated JSON auto-repairs.',
+  'view.onboarding.step.import.title': 'Fast Multi-Import, Tabs & Export',
+  'view.onboarding.step.import.desc':
+    'Press ⌘V or drop files inside any open view for quick-confirm import; use multi-tabs, lossless export, or right-click selected JSON on any webpage.',
+  'view.onboarding.svg.copy': 'Copy',
+  'view.onboarding.svg.ctxCopy': 'Copy JSON / path',
+  'view.onboarding.svg.ctxSubtree': 'Expand subtree',
+  'view.onboarding.svg.ctxSort': 'Sort keys A→Z',
+  'view.onboarding.svg.ctxEdit': 'Edit JSON · F2',
+  'view.onboarding.svg.run': 'Run',
+  'view.onboarding.svg.filtered': '(filtered)',
+  'view.onboarding.svg.tree': 'Tree',
+  'view.onboarding.svg.raw': 'Raw',
+  'view.onboarding.svg.jumpTree': '⇢ Tree',
+  'view.onboarding.svg.pasteHint': 'In-view paste',
+  'view.onboarding.svg.selectionHint': 'or webpage menu',
+  'view.onboarding.svg.pendingTitle': 'Import · pasted.json',
+  'view.onboarding.svg.replace': 'Replace',
+  'view.onboarding.svg.newTab': 'New tab',
 } as const;
 
 export type ViewMessages = typeof view;

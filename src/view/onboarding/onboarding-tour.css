@@ -1,0 +1,306 @@
+/* ==========================================================================
+   新手导览聚光灯与 5 步纯 CSS/SVG 线框微动画（ADR-0032）
+   规则：全部复用 tokens.css 语义变量，零 raw px 字号，prefers-reduced-motion 降级静态图。
+   ========================================================================== */
+
+.tour-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  display: block;
+}
+.tour-layer[hidden] { display: none; }
+
+.tour-backdrop {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.tour-spotlight {
+  position: absolute;
+  border-radius: var(--radius-md);
+  box-shadow: 0 0 0 9999px var(--backdrop), 0 0 0 1.5px var(--accent), 0 0 24px var(--accent-glow);
+  transition: top var(--dur) var(--ease-out), left var(--dur) var(--ease-out),
+    width var(--dur) var(--ease-out), height var(--dur) var(--ease-out);
+  pointer-events: none;
+}
+
+.tour-popover {
+  position: absolute;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: tourFadeUp var(--dur) var(--ease-out);
+  transition: top var(--dur) var(--ease-out), left var(--dur) var(--ease-out);
+}
+.tour-popover:focus { outline: none; }
+
+.tour-stage {
+  height: 148px;
+  background: var(--bg-input);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.tour-content { padding: 14px 16px 12px; }
+
+.tour-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: var(--text-micro);
+  color: var(--muted);
+}
+
+.tour-dots { display: flex; gap: 5px; }
+.tour-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  transition: width var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.tour-dot.is-active {
+  width: 16px;
+  background: var(--accent);
+}
+
+.tour-title {
+  margin: 0 0 6px;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.tour-desc {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.tour-footer {
+  padding: 10px 16px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tour-skip {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: var(--radius-xs);
+}
+.tour-skip:hover { color: var(--text); background: var(--bg-hover); }
+
+.tour-nav { display: flex; gap: 6px; }
+
+/* ---------------- SVG 线框示意微动画 ---------------- */
+
+.tour-svg {
+  width: 320px;
+  height: 132px;
+  display: block;
+  font-size: var(--text-body);
+}
+.ts-panel { fill: var(--bg-panel); stroke: var(--border); stroke-width: 1; }
+.ts-elev { fill: var(--bg-elevated); stroke: var(--border-strong); stroke-width: 1; }
+.ts-input { fill: var(--bg-app); stroke: var(--border); stroke-width: 1; }
+.ts-key { fill: var(--syntax-key); font-family: var(--font-mono); font-size: 0.68em; }
+.ts-str { fill: var(--syntax-string); font-family: var(--font-mono); font-size: 0.65em; }
+.ts-num { fill: var(--syntax-number); font-family: var(--font-mono); font-size: 0.68em; }
+.ts-muted { fill: var(--muted); font-family: var(--font-ui); font-size: 0.64em; }
+.ts-mono-muted { fill: var(--muted); font-family: var(--font-mono); font-size: 0.64em; }
+.ts-accent { fill: var(--accent); }
+.ts-accent-text { fill: var(--accent-text); font-family: var(--font-ui); font-size: 0.64em; font-weight: 600; }
+.ts-on-accent { fill: var(--text-on-accent); font-family: var(--font-ui); font-size: 0.62em; font-weight: 600; }
+.ts-text { fill: var(--text); font-family: var(--font-ui); font-size: 0.64em; font-weight: 600; }
+.ts-mono { font-family: var(--font-mono); font-weight: 400; }
+
+/* Step 1: 树行悬停 → 行尾浮条 → F2 编辑弹层 */
+@keyframes ts1RowHl {
+  0%, 10% { opacity: 0; }
+  18%, 78% { opacity: 1; }
+  90%, 100% { opacity: 0; }
+}
+@keyframes ts1Actions {
+  0%, 14% { opacity: 0; transform: translateX(10px); }
+  24%, 76% { opacity: 1; transform: translateX(0); }
+  88%, 100% { opacity: 0; transform: translateX(6px); }
+}
+@keyframes ts1Modal {
+  0%, 40% { opacity: 0; transform: translateY(6px) scale(0.97); }
+  50%, 82% { opacity: 1; transform: translateY(0) scale(1); }
+  92%, 100% { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+@keyframes ts1Cursor {
+  0% { transform: translate(210px, 95px); opacity: 0; }
+  10% { opacity: 1; }
+  22% { transform: translate(152px, 33px); }
+  32% { transform: translate(152px, 35px) scale(0.9); }
+  38%, 84% { transform: translate(152px, 33px) scale(1); opacity: 1; }
+  94%, 100% { transform: translate(152px, 33px); opacity: 0; }
+}
+@keyframes ts1MenuFocus {
+  0%, 44% { transform: translateY(0); }
+  56%, 68% { transform: translateY(34px); }
+  76%, 86% { transform: translateY(51px); }
+  96%, 100% { transform: translateY(0); }
+}
+.ts1-hl { animation: ts1RowHl 3.8s var(--ease-out) infinite; }
+.ts1-act { animation: ts1Actions 3.8s var(--ease-out) infinite; }
+.ts1-modal { transform-origin: 158px 42px; animation: ts1Modal 3.8s var(--ease-out) infinite; }
+.ts1-mfocus { animation: ts1MenuFocus 3.8s var(--ease-out) infinite; }
+.ts1-cursor { animation: ts1Cursor 3.8s var(--ease-out) infinite; }
+
+/* Step 2: 全文搜索键入 + 命中高亮 */
+@keyframes ts2Type {
+  0%, 8% { clip-path: inset(0 100% 0 0); }
+  34%, 84% { clip-path: inset(0 0 0 0); }
+  94%, 100% { clip-path: inset(0 100% 0 0); }
+}
+@keyframes ts2Hit1 {
+  0%, 28% { opacity: 0; }
+  36%, 84% { opacity: 1; }
+  94%, 100% { opacity: 0; }
+}
+@keyframes ts2Hit2 {
+  0%, 48% { opacity: 0; }
+  56%, 84% { opacity: 1; }
+  94%, 100% { opacity: 0; }
+}
+@keyframes ts2Focus {
+  0%, 32% { transform: translateY(0); opacity: 0; }
+  36%, 48% { transform: translateY(0); opacity: 1; }
+  56%, 84% { transform: translateY(23px); opacity: 1; }
+  94%, 100% { transform: translateY(23px); opacity: 0; }
+}
+.ts2-query { animation: ts2Type 3.4s linear infinite; }
+.ts2-hit1 { animation: ts2Hit1 3.4s var(--ease-out) infinite; }
+.ts2-hit2 { animation: ts2Hit2 3.4s var(--ease-out) infinite; }
+.ts2-focus { animation: ts2Focus 3.4s var(--ease-out) infinite; }
+
+/* Step 3: 表达式过滤收窄 + 原文档路径 */
+@keyframes ts3Run {
+  0%, 20% { opacity: 0.78; transform: scale(1); }
+  26% { opacity: 1; transform: scale(0.95); }
+  34%, 100% { opacity: 1; transform: scale(1); }
+}
+@keyframes ts3Drop {
+  0%, 28% { opacity: 1; transform: translateX(0); }
+  44%, 82% { opacity: 0.14; transform: translateX(-8px); }
+  94%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes ts3Keep {
+  0%, 28% { transform: translateY(0); }
+  46%, 82% { transform: translateY(-20px); }
+  94%, 100% { transform: translateY(0); }
+}
+@keyframes ts3Origin {
+  0%, 42% { opacity: 0; transform: translateY(4px); }
+  54%, 82% { opacity: 1; transform: translateY(0); }
+  94%, 100% { opacity: 0; transform: translateY(4px); }
+}
+.ts3-run { transform-origin: 275px 29px; animation: ts3Run 3.6s var(--ease-out) infinite; }
+.ts3-drop { animation: ts3Drop 3.6s var(--ease-out) infinite; }
+.ts3-keep { animation: ts3Keep 3.6s var(--ease-out) infinite; }
+.ts3-origin { animation: ts3Origin 3.6s var(--ease-out) infinite; }
+
+/* Step 4: 树 ↔ 原文双向联动 */
+@keyframes ts4Seg {
+  0%, 14% { transform: translateX(0); }
+  24%, 64% { transform: translateX(44px); }
+  74%, 100% { transform: translateX(0); }
+}
+@keyframes ts4Raw {
+  0%, 16% { opacity: 0; }
+  24%, 64% { opacity: 1; }
+  72%, 100% { opacity: 0; }
+}
+@keyframes ts4Tree {
+  0%, 16% { opacity: 1; }
+  24%, 64% { opacity: 0; }
+  72%, 100% { opacity: 1; }
+}
+@keyframes ts4Jump {
+  0%, 44% { opacity: 0.55; transform: scale(1); }
+  52% { opacity: 1; transform: scale(1.06); }
+  62%, 100% { opacity: 0.65; transform: scale(1); }
+}
+@keyframes ts4Glow {
+  0%, 70% { opacity: 0; }
+  78%, 92% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.ts4-seg { animation: ts4Seg 4s var(--ease-out) infinite; }
+.ts4-raw { animation: ts4Raw 4s var(--ease-out) infinite; }
+.ts4-tree { animation: ts4Tree 4s var(--ease-out) infinite; }
+.ts4-jump { transform-origin: 264px 78px; animation: ts4Jump 4s var(--ease-out) infinite; }
+.ts4-glow { animation: ts4Glow 4s var(--ease-out) infinite; }
+
+/* Step 5: 视图内 ⌘V → 精简确认层 → 新标签 */
+@keyframes ts5Key {
+  0%, 10% { transform: translateY(0); opacity: 0.85; }
+  16%, 24% { transform: translateY(2px); opacity: 1; }
+  32%, 100% { transform: translateY(0); opacity: 0.72; }
+}
+@keyframes ts5Confirm {
+  0%, 20% { opacity: 0; transform: translateY(8px) scale(0.97); }
+  30%, 66% { opacity: 1; transform: translateY(0) scale(1); }
+  76%, 100% { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+@keyframes ts5Tab {
+  0%, 62% { opacity: 0; transform: translateX(-10px); }
+  72%, 92% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(0); }
+}
+.ts5-key { animation: ts5Key 4s var(--ease-out) infinite; }
+.ts5-confirm { transform-origin: 196px 76px; animation: ts5Confirm 4s var(--ease-out) infinite; }
+.ts5-tab { animation: ts5Tab 4s var(--ease-out) infinite; }
+
+@keyframes tourFadeUp {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 系统减弱动效：全部定格为清晰静态示意图（ADR-0016 / ADR-0032） */
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight,
+  .tour-popover,
+  .tour-dot,
+  .tour-svg * {
+    animation: none !important;
+    transition-duration: 0.001ms !important;
+  }
+  .ts1-hl,
+  .ts1-act,
+  .ts1-modal,
+  .ts1-mfocus,
+  .ts2-hit1,
+  .ts2-hit2,
+  .ts3-origin,
+  .ts4-raw,
+  .ts5-confirm,
+  .ts5-tab {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .ts2-query { clip-path: none !important; }
+  .ts4-tree,
+  .ts1-cursor { opacity: 0 !important; }
+  .ts4-seg { transform: translateX(44px) !important; }
+}

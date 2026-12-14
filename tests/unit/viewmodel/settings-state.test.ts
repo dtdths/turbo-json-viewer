@@ -191,21 +191,34 @@ describe('settings-state — 默认值与校验', () => {
       panel: 'settings',
       railCollapsed: true,
       viewMode: 'raw',
+      onboardingDone: false,
     });
     // 大纲面板模式（ADR-0013 §1）：持久化恢复
     expect(normalizeUiState({ panel: 'outline' })).toEqual({
       panel: 'outline',
       railCollapsed: false,
       viewMode: 'tree',
+      onboardingDone: false,
     });
     // UiState 不再持有 exportMode（ADR-0012 修订）：历史字段被忽略
     expect(normalizeUiState({ panel: 'bogus', railCollapsed: 'x', exportMode: 'clipboard' })).toEqual({
       panel: 'doc',
       railCollapsed: false,
       viewMode: 'tree',
+      onboardingDone: false,
     });
-    expect(normalizeUiState({ viewMode: 'bogus' })).toEqual({ panel: 'doc', railCollapsed: false, viewMode: 'tree' });
-    expect(normalizeUiState(undefined)).toEqual({ panel: 'doc', railCollapsed: false, viewMode: 'tree' });
+    expect(normalizeUiState({ viewMode: 'bogus' })).toEqual({
+      panel: 'doc',
+      railCollapsed: false,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
+    expect(normalizeUiState(undefined)).toEqual({
+      panel: 'doc',
+      railCollapsed: false,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
   });
 });
 
@@ -219,7 +232,12 @@ describe('settings-state — load / set / 持久化', () => {
     await state.load(store);
     expect(state.get('theme')).toBe('light');
     expect(state.get('rowHeight')).toBe(22);
-    expect(state.uiState()).toEqual({ panel: 'search', railCollapsed: true, viewMode: 'tree' });
+    expect(state.uiState()).toEqual({
+      panel: 'search',
+      railCollapsed: true,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
     expect(state.loadedFromStore).toBe(true);
   });
 
@@ -362,15 +380,30 @@ describe('settings-state — load / set / 持久化', () => {
     await state.load(store);
     state.setUi({ panel: 'settings' });
     state.setUi({ railCollapsed: true });
-    expect(state.uiState()).toEqual({ panel: 'settings', railCollapsed: true, viewMode: 'tree' });
+    expect(state.uiState()).toEqual({
+      panel: 'settings',
+      railCollapsed: true,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
     const last = store.writes.at(-1);
     expect(last?.key).toBe(UI_STORAGE_KEY);
-    expect(last?.value).toEqual({ panel: 'settings', railCollapsed: true, viewMode: 'tree' });
+    expect(last?.value).toEqual({
+      panel: 'settings',
+      railCollapsed: true,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
 
     // 大纲面板同样写穿（ADR-0013 §1）
     state.setUi({ panel: 'outline' });
     expect(state.uiState().panel).toBe('outline');
-    expect(store.writes.at(-1)?.value).toEqual({ panel: 'outline', railCollapsed: true, viewMode: 'tree' });
+    expect(store.writes.at(-1)?.value).toEqual({
+      panel: 'outline',
+      railCollapsed: true,
+      viewMode: 'tree',
+      onboardingDone: false,
+    });
   });
 
   it('exportMode 是设置项（ADR-0012 修订）：写穿 settings 键 + 通知', async () => {

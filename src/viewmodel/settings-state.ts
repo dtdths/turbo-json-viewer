@@ -72,6 +72,8 @@ export interface UiState {
   railCollapsed: boolean;
   /** 视图模式（ADR-0003 修订 2026-11-03）：树视图 / 原始文本视图 */
   viewMode: 'tree' | 'raw';
+  /** 是否已完成或跳过新手导览（ADR-0032）：仅控制空态首次欢迎条 */
+  onboardingDone: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'tjv.settings.v1';
@@ -103,7 +105,12 @@ export const DEFAULT_SETTINGS: Settings = {
   importTarget: 'new-tab',
 };
 
-export const DEFAULT_UI_STATE: UiState = { panel: 'doc', railCollapsed: false, viewMode: 'tree' };
+export const DEFAULT_UI_STATE: UiState = {
+  panel: 'doc',
+  railCollapsed: false,
+  viewMode: 'tree',
+  onboardingDone: false,
+};
 
 /** `app/storage.ts` 的 ViewStateStore 结构化子集（便于单测注入 fake） */
 export interface SettingsStore {
@@ -186,6 +193,7 @@ export function normalizeUiState(raw: unknown): UiState {
         : DEFAULT_UI_STATE.panel,
     railCollapsed: pickBoolean(bag.railCollapsed, DEFAULT_UI_STATE.railCollapsed),
     viewMode: bag.viewMode === 'raw' ? 'raw' : 'tree',
+    onboardingDone: pickBoolean(bag.onboardingDone, DEFAULT_UI_STATE.onboardingDone),
   };
 }
 
