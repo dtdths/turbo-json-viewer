@@ -1,6 +1,6 @@
 {
   "name": "turbo-json-viewer",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Local read-only JSON viewer (Chrome MV3): worker-resident document, fixed-height row virtualization, search, expression, scratch subtree edit.",

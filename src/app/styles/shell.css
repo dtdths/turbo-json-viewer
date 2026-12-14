@@ -164,6 +164,18 @@ kbd {
   width: 2px; border-radius: 2px;
   background: var(--accent);
 }
+.actbtn__dot {
+  display: none;
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+.actbtn.is-unread .actbtn__dot { display: block; }
 [data-theme="dark"] .ic-moon { display: none; }
 [data-theme="light"] .ic-sun { display: none; }
 

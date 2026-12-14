@@ -240,4 +240,22 @@ export const view: Record<keyof ViewMessages, Message> = {
   'view.onboarding.svg.pendingTitle': '待导入 · pasted.json',
   'view.onboarding.svg.replace': '替换当前',
   'view.onboarding.svg.newTab': '在新标签打开',
+
+  /* ---------------- 关于与更新说明（ADR-0033） ---------------- */
+  'view.about.dialogLabel': '关于 Turbo JSON Viewer',
+  'view.about.close': '关闭',
+  'view.about.tabAbout': '关于',
+  'view.about.tabChangelog': '更新日志',
+  'view.about.tagline': '本地极速、只读的 JSON 工作台',
+  'view.about.thanks':
+    '感谢使用 Turbo JSON Viewer。所有文档均完全在浏览器本地处理，零网络上传。如果使用中遇到问题或有功能建议，欢迎随时到 GitHub 反馈。',
+  'view.about.authorLabel': '作者',
+  'view.about.linksLabel': '项目与反馈',
+  'view.about.feedback': '问题反馈（GitHub Issues）',
+  'view.about.repo': 'GitHub 仓库',
+  'view.about.sponsorLabel': '赞助支持',
+  'view.about.sponsorNote': '如果这个工具帮你节省了时间，欢迎支持后续开发维护。',
+  'view.about.newBadge': '新版本',
+  'view.about.whatsNewTitle': 'v{version} 更新说明',
+  'view.about.footerGotIt': '知道了',
 };

@@ -13,9 +13,11 @@ import {
   modeOfMenuItem,
   type SelectionIntakePort,
 } from './selection-intake';
+import { recordInstallEvent, type WhatsNewLocalStorage } from './whats-new';
 import type { SessionStorageLike } from '../shared/incoming';
 
 type ContextMenuClick = { menuItemId: string | number; selectionText?: string };
+type InstalledDetails = { reason?: string; previousVersion?: string };
 
 const chromeApi = (
   globalThis as unknown as {
@@ -24,7 +26,8 @@ const chromeApi = (
       tabs?: { create(props: { url: string }): void };
       runtime?: {
         getURL(path: string): string;
-        onInstalled?: { addListener(fn: () => void): void };
+        getManifest?: () => { version?: string };
+        onInstalled?: { addListener(fn: (details?: InstalledDetails) => void): void };
       };
       contextMenus?: {
         removeAll(callback: () => void): void;
@@ -32,7 +35,10 @@ const chromeApi = (
         onClicked?: { addListener(fn: (info: ContextMenuClick) => void): void };
       };
       i18n?: { getMessage(key: string): string };
-      storage?: { session: SessionStorageLike };
+      storage?: {
+        session: SessionStorageLike;
+        local?: WhatsNewLocalStorage;
+      };
     };
   }
 ).chrome;
@@ -48,9 +54,15 @@ chromeApi?.action?.onClicked?.addListener(() => {
 });
 
 // 菜单跨浏览器重启持久；只需在安装 / 更新时（重）注册一次。`removeAll` 让改名与升级幂等。
+// 同时借 `details.reason` 记录升级待读标记（ADR-0033 §2.2），不额外开标签页抢焦点。
 // 结构（#63）：父项 = 品牌名（不翻译、hover 出子菜单）；子项 = 打开查看 / 下载 JSON。
 // 子项文案走浏览器语言（`_locales`），不跟随应用内语言——SW 拿不到页面语言包（ADR-0031 已知差距）。
-chromeApi?.runtime?.onInstalled?.addListener(() => {
+chromeApi?.runtime?.onInstalled?.addListener((details) => {
+  void recordInstallEvent(
+    chromeApi?.storage?.local,
+    details?.reason,
+    chromeApi?.runtime?.getManifest?.()?.version,
+  );
   const menus = chromeApi?.contextMenus;
   if (!menus) return;
   const message = (key: string, fallback: string): string => chromeApi?.i18n?.getMessage(key) || fallback;

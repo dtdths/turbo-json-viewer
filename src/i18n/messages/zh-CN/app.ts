@@ -247,4 +247,8 @@ export const app: Record<keyof AppMessages, Message> = {
   'app.onboarding.start': '开始导览',
   'app.onboarding.dismiss': '不再提示',
   'app.onboarding.trySample': '加载示例 JSON 体验',
+
+  /* ---------------- 关于与更新说明（ADR-0033） ---------------- */
+  'app.about.btn': '关于与更新说明',
+  'app.about.btnUnread': '关于与更新说明（有新版本更新）',
 };

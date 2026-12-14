@@ -243,6 +243,24 @@ export const view = {
   'view.onboarding.svg.pendingTitle': 'Import · pasted.json',
   'view.onboarding.svg.replace': 'Replace',
   'view.onboarding.svg.newTab': 'New tab',
+
+  /* ---------------- 关于与更新说明（ADR-0033） ---------------- */
+  'view.about.dialogLabel': 'About Turbo JSON Viewer',
+  'view.about.close': 'Close',
+  'view.about.tabAbout': 'About',
+  'view.about.tabChangelog': 'What\'s New',
+  'view.about.tagline': 'Local, fast, read-only JSON workbench',
+  'view.about.thanks':
+    'Thank you for using Turbo JSON Viewer. Every document stays 100% local in your browser with zero network uploads. If you run into a bug or have a feature idea, feedback on GitHub is always welcome.',
+  'view.about.authorLabel': 'Author',
+  'view.about.linksLabel': 'Links & Feedback',
+  'view.about.feedback': 'Report an issue / Feedback',
+  'view.about.repo': 'GitHub Repository',
+  'view.about.sponsorLabel': 'Support the Author',
+  'view.about.sponsorNote': 'If this tool saves you time, you can support ongoing development.',
+  'view.about.newBadge': 'NEW',
+  'view.about.whatsNewTitle': 'What\'s New in v{version}',
+  'view.about.footerGotIt': 'Got it',
 } as const;
 
 export type ViewMessages = typeof view;

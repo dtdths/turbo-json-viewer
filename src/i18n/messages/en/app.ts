@@ -273,6 +273,10 @@ export const app = {
   'app.onboarding.start': 'Start tour',
   'app.onboarding.dismiss': 'Dismiss',
   'app.onboarding.trySample': 'Try sample JSON',
+
+  /* ---------------- 关于与更新说明（ADR-0033） ---------------- */
+  'app.about.btn': 'About & What\'s New',
+  'app.about.btnUnread': 'About & What\'s New (new update)',
 } as const;
 
 export type AppMessages = typeof app;

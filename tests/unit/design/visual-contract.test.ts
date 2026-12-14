@@ -24,6 +24,7 @@ const COMPONENT_CSS = [
   'src/view/panels/outline-panel.css',
   'src/view/tab-strip.css',
   'src/view/onboarding/onboarding-tour.css',
+  'src/view/about/about-modal.css',
 ];
 
 /** tokens.css 里的运行期变量（由 TS 写 inline style，不在 tokens.css 声明）。 */

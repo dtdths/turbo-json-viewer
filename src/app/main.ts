@@ -13,6 +13,7 @@ import '../view/panels/expression-panel.css';
 import '../view/panels/profile-panel.css';
 import '../view/raw/raw-view.css';
 import '../view/onboarding/onboarding-tour.css';
+import '../view/about/about-modal.css';
 
 import { createWorkerCore } from './transport/worker-transport';
 import { RowWindowSource } from '../viewmodel/row-window-source';
@@ -45,6 +46,9 @@ import { incomingTokenFromHash, suspectedTruncated, takeIncoming } from './incom
 import { incomingErrorText } from '../view/incoming-copy';
 import type { IncomingStore } from '../shared/incoming';
 import type { OnboardingTourController } from '../view/onboarding/onboarding-tour';
+import type { AboutModalController, AboutOpenOptions } from '../view/about/about-modal';
+import { hasReleaseNotes } from '../view/about/release-versions';
+import { clearPendingWhatsNew, readCurrentVersion, resolveStartupWhatsNew } from './whats-new';
 import { LARGE_DOC_WARN_BYTES } from '../protocol/versions';
 import { parentPath, ROOT_PATH } from '../shared/path';
 import {
@@ -3173,6 +3177,8 @@ function rerenderChrome(): void {
     renderSearch();
   }
   tour?.refreshLocale();
+  syncAboutBtnLabel();
+  void aboutModal?.relabel();
   // 入口层：状态机出 view（key 不是文案），adapter 重画即完成本地化（ADR-0026 §3）
   importLayer.relabel();
 }
@@ -3636,6 +3642,56 @@ tourBtn.addEventListener('click', () => void startOnboardingTour());
 
 const hasIncomingOnBoot = incomingTokenFromHash(location.hash) !== null;
 syncWelcomeStrip(hasIncomingOnBoot);
+
+/* ---------------- 关于与版本更新说明（ADR-0033，懒加载） ---------------- */
+let aboutModal: AboutModalController | null = null;
+let aboutUnread = false;
+const aboutBtn = document.getElementById('aboutBtn') as HTMLButtonElement;
+const appVersion = readCurrentVersion(document.querySelector('.brand__tag')?.textContent);
+
+function syncAboutBtnLabel(): void {
+  const label = t(aboutUnread ? 'app.about.btnUnread' : 'app.about.btn');
+  aboutBtn.title = label;
+  aboutBtn.setAttribute('aria-label', label);
+  aboutBtn.classList.toggle('is-unread', aboutUnread);
+}
+
+function setAboutUnread(unread: boolean): void {
+  aboutUnread = unread;
+  syncAboutBtnLabel();
+}
+
+async function openAboutModal(options?: AboutOpenOptions): Promise<void> {
+  if (!aboutModal) {
+    const { createAboutModal } = await import('../view/about/about-modal');
+    aboutModal = createAboutModal({ version: appVersion });
+  }
+  await aboutModal.open(options);
+}
+
+aboutBtn.addEventListener('click', () => {
+  if (aboutUnread) {
+    setAboutUnread(false);
+    void clearPendingWhatsNew(viewStateStore);
+    void openAboutModal({ tab: 'changelog', highlightVersion: appVersion });
+    return;
+  }
+  void openAboutModal({ tab: 'about' });
+});
+
+void resolveStartupWhatsNew({
+  store: viewStateStore,
+  currentVersion: appVersion,
+  hasReleaseNotes,
+  isIncoming: hasIncomingOnBoot,
+  search: location.search,
+}).then((action) => {
+  if (action === 'open') {
+    void openAboutModal({ tab: 'changelog', highlightVersion: appVersion });
+  } else if (action === 'dot') {
+    setAboutUnread(true);
+  }
+});
 
 /* 页面选区导入（#57 / ADR-0031）：右键菜单投递的 token 在 URL hash 里，读一次即删。 */
 void consumeIncomingSelection();
