@@ -12,6 +12,10 @@ export interface FakeEvent {
   type: string;
   target: FakeNode;
   defaultPrevented: boolean;
+  propagationStopped: boolean;
+  /** 键盘事件的可选 payload（overlay / 菜单等控制器测试用）。 */
+  key?: string;
+  shiftKey?: boolean;
   preventDefault(): void;
   stopPropagation(): void;
 }
@@ -169,11 +173,12 @@ export class FakeNode {
       type,
       target: this,
       defaultPrevented: false,
+      propagationStopped: false,
       preventDefault() {
         event.defaultPrevented = true;
       },
       stopPropagation() {
-        /* no-op */
+        event.propagationStopped = true;
       },
       ...init,
     };
@@ -233,6 +238,7 @@ export class FakeElement extends FakeNode {
   readonly style = new FakeStyle();
   readonly attributes = new Map<string, string>();
   hidden = false;
+  inert = false;
   disabled = false;
   tabIndex = 0;
   type = '';
@@ -298,11 +304,12 @@ export class FakeElement extends FakeNode {
       type,
       target: this,
       defaultPrevented: false,
+      propagationStopped: false,
       preventDefault() {
         event.defaultPrevented = true;
       },
       stopPropagation() {
-        /* no-op */
+        event.propagationStopped = true;
       },
       ...init,
     };
@@ -359,6 +366,7 @@ export class FakeElement extends FakeNode {
 export class FakeDocument {
   readonly body: FakeElement;
   activeElement: FakeElement | null = null;
+  private readonly listeners = new Map<string, FakeListener[]>();
 
   constructor() {
     this.body = new FakeElement('body', this);
@@ -380,12 +388,38 @@ export class FakeDocument {
     return new FakeElement('#fragment', this);
   }
 
-  addEventListener(_type: string, _listener: FakeListener): void {
-    /* no-op（单测不驱动 document 级监听） */
+  addEventListener(type: string, listener: FakeListener): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(listener);
+    this.listeners.set(type, list);
   }
 
-  removeEventListener(_type: string, _listener: FakeListener): void {
-    /* no-op */
+  removeEventListener(type: string, listener: FakeListener): void {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    this.listeners.set(
+      type,
+      list.filter((entry) => entry !== listener),
+    );
+  }
+
+  /** 手动触发 document 级监听（不模拟捕获 / 冒泡，overlay 的单监听器测试直接用）。 */
+  emit(type: string, init: Partial<FakeEvent> = {}): FakeEvent {
+    const event: FakeEvent = {
+      type,
+      target: this.activeElement ?? this.body,
+      defaultPrevented: false,
+      propagationStopped: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      stopPropagation() {
+        event.propagationStopped = true;
+      },
+      ...init,
+    };
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    return event;
   }
 }
 

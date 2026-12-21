@@ -96,6 +96,7 @@ import { ExpressionPanel } from '../view/panels/expression-panel';
 import { ExpressionBar } from '../view/panels/expression-bar';
 import { EXPR_COPY } from '../view/expression-copy';
 import { createMenu } from '../view/menu';
+import { hasOpenOverlay } from '../view/overlay';
 import { createViewStateStore } from './storage';
 import { currentLocale, formatNumber, initI18n, setLocalePref, t, type MessageKey } from '../i18n';
 import { applyStaticMessages } from '../i18n/dom';
@@ -2479,8 +2480,8 @@ el('railToggle').addEventListener('click', toggleRail);
 el('railCollapse').addEventListener('click', toggleRail);
 
 window.addEventListener('keydown', (event: KeyboardEvent) => {
-  // 子树编辑器打开时，快捷键交给 CM6（其 keymap 处理 Esc / Mod-Enter / 撤销）
-  if (subtreeEditor.isOpen()) return;
+  // 任一居中弹窗打开时，快捷键交给弹层（Esc / Tab / 编译器键位由 overlay / CM6 处理）
+  if (hasOpenOverlay()) return;
   const mod = event.metaKey || event.ctrlKey;
   const key = event.key.toLowerCase();
   // 撤销/重做临时修改（输入控件内交给浏览器原生）

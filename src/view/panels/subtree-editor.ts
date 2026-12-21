@@ -10,6 +10,7 @@
  */
 import { mountCodeEditor, type CodeEditor, type CodeEditorDiagnostic } from './code-editor';
 import { t } from '../../i18n/index';
+import { createOverlay, type OverlayController } from '../overlay';
 
 export interface SubtreeEditorRequest {
   path: string;
@@ -79,7 +80,7 @@ export class SubtreeEditor {
   private lintMessage: string | null = null;
   /** 只读原因（>5 MB）——与 lint 错误分开存，否则合法 JSON 的 lint 空结果会把它清掉。 */
   private limitHint: string | null = null;
-  private previousFocus: HTMLElement | null = null;
+  private readonly overlay: OverlayController;
 
   constructor(opts: SubtreeEditorOptions) {
     this.opts = opts;
@@ -94,29 +95,27 @@ export class SubtreeEditor {
     this.editCancel = byId<HTMLButtonElement>('editCancel');
     this.editApply = byId<HTMLButtonElement>('editApply');
 
+    const backdrop = this.modal.querySelector<HTMLElement>('.modal__backdrop');
+    const panel = this.modal.querySelector<HTMLElement>('.modal__panel');
+    if (!backdrop || !panel) throw new Error('subtree-editor: missing modal backdrop / panel');
+    panel.tabIndex = -1;
+    this.overlay = createOverlay({
+      root: this.modal,
+      backdrop,
+      initialFocus: panel,
+      onDismiss: () => this.close(),
+    });
+
     this.editCancel.addEventListener('click', () => this.close());
     this.editApply.addEventListener('click', () => {
       void this.apply();
     });
     this.editRestore.addEventListener('click', () => this.restore());
 
-    // 点遮罩 / ×（[data-close]）取消
+    // × 取消；遮罩点击由 overlay 生命周期统一处理。
     this.modal.addEventListener('click', (event) => {
       const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (target.closest('[data-close]')) {
-        this.close();
-        return;
-      }
-      if (target.classList.contains('modal__backdrop')) this.close();
-    });
-
-    // 焦点在按钮上时 Esc 也能取消（编辑器内的 Esc 由 CM6 keymap 处理；close() 幂等）
-    this.modal.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        this.close();
-      }
+      if (target?.closest('[data-close]')) this.close();
     });
   }
 
@@ -136,9 +135,8 @@ export class SubtreeEditor {
     this.editTitle.textContent = t('view.edit.title');
 
     if (this.modal.hidden) {
-      this.previousFocus =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       this.modal.hidden = false;
+      this.overlay.open();
     }
     this.renderError();
     this.applyGating();
@@ -152,7 +150,7 @@ export class SubtreeEditor {
     editor.setDiagnostic(null);
     this.renderError();
     this.applyGating();
-    editor.focus();
+    if (this.overlay.isTop()) editor.focus();
   }
 
   /**
@@ -169,9 +167,7 @@ export class SubtreeEditor {
     this.editApply.textContent = t('view.edit.apply');
     this.modal.hidden = true;
     this.editor?.setDiagnostic(null);
-    const previous = this.previousFocus;
-    this.previousFocus = null;
-    if (previous && previous.isConnected) previous.focus();
+    this.overlay.close();
     this.applyGating();
     this.opts.onClose();
   }

@@ -502,3 +502,62 @@ esbuild 三入口（page/worker/sw）+ code splitting；vitest 单测覆盖 core
     - **被否决**：让 main 保留四类转换、只抽参与者接口（顺序知识仍散在四处）；事件总线 / 订阅 `WorkspaceState`
       （顺序回到隐式时序，且有「导入层已打开但文档未变」盲区）；把 coordinator 并进 `WorkspaceState` 或
       `TabViewState`（一个管纯数据，一个管字段存档，均不是跨模块流程 owner）；把 `OnboardingSession` 拆回 main。
+
+## 修订（2026-12-21）：两个居中对齐 dialog 共用一套 overlay 生命周期（候选 03）
+
+> 决策来源：2026-12-21 架构走查（候选 03）。**已实现（2026-12-21）**。
+> §1「app 是唯一装配点」、§3「一个概念一个 module」不变；本轮只收 view 层 dialog chrome，
+> 不把 ImportLayer 的入场层状态机 / 110ms 出场与 Onboarding tour 的聚光灯、方向键、步骤控场并进来。
+
+1. **问题**：About modal 与 SubtreeEditor 各自保存/归还焦点、各自监听 Esc、各自处理遮罩；
+   About 没有焦点陷阱与背景 `inert`，SubtreeEditor 只在元素上监听 keydown，且 `main.ts` 的全局快捷键守卫
+   只认 `subtreeEditor.isOpen()`。叠层时只能靠 `stopPropagation` 与 DOM 顺序，焦点与 `aria-modal` 没有 owner。
+2. **一个 module**：`src/view/overlay.ts` 的 `createOverlay(options)`，领域名**弹层生命周期（Overlay Lifecycle）**
+   （`CONTEXT.md`）。公开 `open / close / isOpen / isTop`，另有 `hasOpenOverlay(doc?)` 给主窗口快捷键守卫。
+   接口参数只有 `{ root, backdrop, initialFocus?, onDismiss(reason) }`：内容、懒加载、Apply / 诊断、
+   取消确认都留在两个 adapter（`view/about/about-modal.ts`、`view/panels/subtree-editor.ts`）。
+3. **单一栈与 Esc 仲裁**：同一 `Document` 一个栈（`WeakMap<Document, …>`），后打开的弹窗在上层。
+   文档级**一个** capture keydown / click 监听：Esc 与遮罩只调用栈顶的 `onDismiss('escape' | 'backdrop')`；
+   adapter 的 `onDismiss` 调自己的 `close()`（先 hide root，再 `overlay.close()`）。`Tab` 只让栈顶的
+   可见、可用、可 Tab 元素循环；栈顶无焦点时拉回、首尾反向回绕。下层 root 与背景一起 `inert`，
+   `aria-modal` 只标在栈顶，关闭时摘除。`main.ts` 的全局快捷键守卫改用 `hasOpenOverlay()`，About 打开时
+   也不再让撤销 / 搜索 / 导入等窗口快捷键落到背景（这是统一后的行为修正）。
+4. **焦点与归还**：`open()` 记录当前 `document.activeElement` 为 opener，并把焦点放到 adapter 给的
+   `initialFocus`（缺省为 root 内第一个可聚焦元素）。栈顶关闭时：若下面还有弹窗且 opener 在下层内，还给它；
+   否则把焦点放到下层初始目标；全栈关闭后还给原 opener（断连 / 被隐藏则跳过）。关闭**非栈顶**不抢焦点。
+   重新打开会重新记录 opener。焦点归还目标还会排除被隐藏的祖先（如下层弹窗先被关闭）。
+5. **背景 inert 的边界**：只看 `document.body` 的直接子元素，保留栈顶 root，其余全部 `inert`；
+   原本就 `inert` 的元素不记账、不改写，只清本 module 从 false 改 true 的那些。这要求两个 root 都是 body 的直接
+   子节点（About 动态 append、editModal 静态在 page.html）。`page.html` 的 editModal 去掉静态 `aria-modal`
+   与遮罩上的 `data-close`：由生命周期统一给最上层标 `aria-modal`、统一接遮罩点击；× 按钮仍走自己的
+   `[data-close]` 与 adapter 的关闭。导入层 / 导览层不在这套栈里，仍保留自己的状态机、出场与聚光灯。
+6. **边界与装配**：`SubtreeEditor` 删除 `previousFocus`、元素级 Esc 监听与遮罩分支；`About` 删除 `lastFocused`、
+   document Esc 监听与遮罩分支；两者都在 `close()` 里先置 `hidden` 再 `overlay.close()`。`SubtreeEditor` 的
+   CM6 异步就绪后只在 `overlay.isTop()` 时聚焦编辑器，避免盖过后来打开的弹窗。`main.ts` 只多一行 import 与
+   `hasOpenOverlay()` 守卫；`page.html` 仅删两个由 module 拥有的属性 / 标记，不动 CSS 与视觉。
+7. **被否决**：让两个弹窗继续各自处理 chrome、只抽几个焦点小函数（栈顺序与 inert 仍各写一份）；
+   把 ImportLayer / Tour 也塞进同一栈（它们分别有 110ms 出场状态机与 spotlight 几何 / 方向键 / 步骤控场，
+   见 ADR-0030、ADR-0032）；新造一层包装 DOM 或改手写 `<dialog>.showModal()`（两套既有根节点、动效与
+   CM6 宿主都要换，且本轮不需要改视觉）；把栈和 inert 放在 app 层（纯 view chrome，放 app 会把 DOM 知识
+   搬进装配层）。
+
+**删除测试**：删掉 `view/overlay` → 两个 dialog 重新各写一遍 Esc / 遮罩 / 焦点归还 / 焦点陷阱 / 背景 inert，
+叠层时「谁在最上面、Esc 关谁、焦点还到哪」没有共同 owner，并且主窗口快捷键守卫又回到只看编辑器。
+
+8. **测试面（已落地）**：新增 `tests/unit/view/overlay.test.ts`（node env，`tests/unit/view/fake-dom.ts`
+   扩展 document 级事件、`inert` 与键盘 payload）**8 例**：打开 / 关闭的 focus、`aria-modal`、背景 inert 与还原；
+   无 initialFocus 时跳过 hidden / disabled / tabindex=-1；Tab 正反向回绕与窗外焦点拉回；两层叠放的
+   Esc 逐层关闭 / 焦点归还 / aria 状态；遮罩只命中栈顶（下层遮罩与内容不触发）；原有 inert 不被改写；
+   关闭下层不抢焦点、重复 open 不重复入栈、清栈后移除监听；关闭后重新打开记录新的 opener。
+   单测 **1619 → 1627**（72 → 73 套）；`npm run check` 全绿（typecheck + vitest + build）。
+   既有 `smoke:workspace` **64/64** 与 `node scripts/smoke-edit.mjs` 全绿。
+   一次性 headless Chrome（不入仓库 smoke、不扩 dev hook）33 项检查全过：About 的 `aria-modal` / 背景 inert /
+   Tab 回绕 / Esc 关闭与焦点归还、两层弹窗的 Esc 与 aria / inert 恢复、遮罩关闭、About 打开时 ⌘K 被拦、
+   SubtreeEditor 的 `aria-modal` / inert / 焦点在 CM6 内 / Esc 后归还；0 page exception / 0 console error。
+9. **预算与共享 chunk 口径**：`page.js` 59,674 → **59,699 B gz（58.3KB；预算仍 59KB，未动）**，
+   `page.css` 11.6 / `worker.js` 66.3 不变，about-modal chunk 2.6 → 2.5KB gz。
+   但 esbuild 因为 About 懒 chunk 与 page 入口共用 overlay 模块，新拆出 `chunks/chunk-CNN5LYX5.js`
+   （3,322 B raw / **1,311 B gz**）：它被 `page.js` 静态 import，**实际首屏静态 JS 净增约 1.3KB**；
+   而仓库现有 `build.mjs` 口径只把 `page.js` 计首屏、把该共享 chunk 归入 "lazy chunks total"（156.0 → 157.2KB），
+   所以 59KB 预算形式上未破。本轮没有擅自改口径或抬预算，把这一口径盲区如实记在这里；
+   是否把静态共享 chunk 纳入首屏预算留给后续独立决定。导览 / 示例仍动态 import，不改 CSS。

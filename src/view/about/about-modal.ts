@@ -14,6 +14,7 @@ import {
   hasSponsorContent,
   type AboutConfig,
 } from './about-config';
+import { createOverlay } from '../overlay';
 
 export type AboutTab = 'about' | 'changelog';
 
@@ -117,19 +118,16 @@ export function createAboutModal(opts: AboutModalOptions): AboutModalController 
   let highlightVersion: string | undefined;
   let releasesCache: readonly ReleaseEntry[] = [];
   let cachedLocale = '';
-  let lastFocused: HTMLElement | null = null;
   let destroyed = false;
 
   const root = document.createElement('div');
   root.className = 'modal about-modal';
   root.id = 'aboutModal';
   root.setAttribute('role', 'dialog');
-  root.setAttribute('aria-modal', 'true');
   root.hidden = true;
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal__backdrop';
-  backdrop.addEventListener('click', () => close());
 
   const panel = document.createElement('div');
   panel.className = 'modal__panel about-modal__panel';
@@ -194,6 +192,13 @@ export function createAboutModal(opts: AboutModalOptions): AboutModalController 
   panel.append(head, body, foot);
   root.append(backdrop, panel);
 
+  const overlay = createOverlay({
+    root,
+    backdrop,
+    initialFocus: panel,
+    onDismiss: () => close(),
+  });
+
   tabAboutBtn.addEventListener('click', () => {
     if (activeTab === 'about') return;
     activeTab = 'about';
@@ -207,15 +212,6 @@ export function createAboutModal(opts: AboutModalOptions): AboutModalController 
       if (opened) render();
     });
   });
-
-  const onKeyDown = (e: KeyboardEvent): void => {
-    if (!opened) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      close();
-    }
-  };
 
   async function ensureReleases(force = false): Promise<void> {
     const locale = currentLocale();
@@ -396,29 +392,23 @@ export function createAboutModal(opts: AboutModalOptions): AboutModalController 
   async function open(options: AboutOpenOptions = {}): Promise<void> {
     if (destroyed) return;
     if (!root.isConnected) document.body.appendChild(root);
-    if (!opened) {
-      lastFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      document.addEventListener('keydown', onKeyDown, true);
-    }
     activeTab = options.tab ?? 'about';
     highlightVersion = options.highlightVersion;
     if (activeTab === 'changelog') {
       await ensureReleases();
     }
+    if (destroyed) return;
     opened = true;
     root.hidden = false;
     render();
-    panel.focus();
+    overlay.open();
   }
 
   function close(): void {
     if (!opened) return;
     opened = false;
     root.hidden = true;
-    document.removeEventListener('keydown', onKeyDown, true);
-    const restore = lastFocused;
-    lastFocused = null;
-    if (restore && restore.isConnected) restore.focus();
+    overlay.close();
     opts.onClose?.();
   }
 

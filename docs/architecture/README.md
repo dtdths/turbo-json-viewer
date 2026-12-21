@@ -110,6 +110,7 @@
 | `SelectionPanel` / `ProfilePanel` / `EditsPanel` | 右工作区模块（C） | 同上 |
 | `JsonMapView` | Canvas 层级塔（DPR/主题适配、文本兜底） | `draw(trail)` |
 | `ExprDrawer` / `SubtreeEditor` | CM6 宿主（经 `CodeEditor` 适配器） | `open/close/apply` |
+| `overlay` | **弹层生命周期（Overlay Lifecycle）的唯一 chrome owner**（候选 03 / ADR-0008 修订 2026-12-21，**已实现**）：同一 document 单栈、Esc / 遮罩只关栈顶、焦点陷阱与归还、背景 `inert`、`aria-modal`；About modal 与 SubtreeEditor 共用，内容 / 懒加载 / 提交规则留在 adapter，ImportLayer / Tour 不在栈内；8 条单测覆盖 `open/close/isOpen/isTop` 与 `hasOpenOverlay` | `createOverlay({ root, backdrop, initialFocus, onDismiss })` / `hasOpenOverlay()` |
 | `EmptyState` / `RepairBanner` | 空态、修复提示 | 静态 + 关闭意图 |
 | `NoticeBar` | 常驻提示条公共行为（体积提示 / 保真提示共用）：显隐 + 文案 + 动作按钮 + 关闭 | `show(text)/hide()/setActionVisible()/onAction()` |
 | `expression-copy`（view）| 表达式面板/结果条的中文/英文文案单一来源（错误码模板、状态行、示例）；#45 从 `shared` 迁来（shared 不 import i18n） | `EXPR_COPY`（getter）/ `exprErrorText(error)` |
@@ -454,7 +455,7 @@ Apply：core.replaceNode(path, jsonText) → parseLossless（≤5MB；ADR-0020�
 - 搜索选项（slice 6.5 / ADR-0014）：正则的灾难性回溯防护是**启发式静态筛查**（只拒外层无界重复量词）——`(a|a)+` 这类「重叠分支 + 量词」会漏过，漏网病态正则可卡住 Worker 至 5s 命令超时（v1 无 Worker 自动恢复，需重新导入文档）；反向也会误杀 `(?:[.-][a-z]+)*` 这类常见「分组内含 `+` + 外层 `*`」写法。两个开关是会话态**不持久化**（刷新回默认，ADR-0011 的「不进 v1 设置」仍未变）。
 - 搜索结果行高 44px 现有两份来源：CSS `--result-row-h` 与 `src/viewmodel/search-state.ts` 的 `SEARCH_RESULT_ROW_HEIGHT`（跨语言无法单 import；冒烟按渲染/几何断言兜底，漂移会红）。结果列表滚动直接重绘、未做 rAF 合并（实测 0 长任务）。`SEARCH_LIMIT=50,000` 在 `src/protocol/versions.ts` 与 `scripts/lib/search-expectations.mjs` 两处（同上，漂移会被冒烟 `big:search:hits==reference` / `trunc:hits==limit` 抓到）。
 - ~~空态 dropzone 有 `role=button` 但无 click/键盘处理器；`#tree` 内外层重复 `role=tree/tabIndex`（骨架遗留）~~ → **已清**（2026-11-09 T2：`#tree`/`#dropzone` 去掉假的 button/tree 语义；`role=tree`/`tabindex` 只留内层 `.tjv-tree`，`main.ts` 统一走 `focusTree()`；dropzone 空白处点击 = 选择文件）。
-- 编辑：~~CM6 对「文档末尾」的 lint 诊断是空范围~~ → **已修**（2026-11-09 T2：`diagAt` 在 EOF 给非空范围）；~~`getNodeJson` 先 stringify 再判 5MB~~ → **已修**（2026-11-09 T2：`core/measure.jsonSizeLowerBoundChars` 分配无关下界预扫 + 早停，超预算在 stringify 前拒绝）；**剩余**：弹层未做 **focus trap**（Tab 可离开面板）；50MB 文档导出（stringify + 50MB postMessage）未实测。
+- 编辑：~~CM6 对「文档末尾」的 lint 诊断是空范围~~ → **已修**（2026-11-09 T2：`diagAt` 在 EOF 给非空范围）；~~`getNodeJson` 先 stringify 再判 5MB~~ → **已修**（2026-11-09 T2：`core/measure.jsonSizeLowerBoundChars` 分配无关下界预扫 + 早停，超预算在 stringify 前拒绝）；~~弹层未做 **focus trap**（Tab 可离开面板）~~ → **已修**（2026-12-21 候选 03 / ADR-0008 修订：`view/overlay` 统一焦点陷阱、背景 inert 与单栈 Esc）；**剩余**：50MB 文档导出（stringify + 50MB postMessage）未实测。
 - 「替换文档」已有未保存确认；「关闭文档」功能本身尚未存在（随 #11 最近文档 / 多标签再做）。
 - ~~「全部展开」在已全展开时仍可点（core `changed=false` no-op，无 UI 反馈）~~ → **已实现**（2026-11-09 slice 6.5：`rowVersion` 未变 → info toast「已经全部展开了」/「已经全部收起了」，且不做无意义的换版本/回顶）；~~「N=500 可关」待设置面板~~ → 已实现（设置「小文档自动全部展开」）。
 - `expandAll` 不把**空容器**加入 `expanded`（`{a:{}}` 全展开返回 `changed=false`、`open=false`）；若要「空容器也显示展开态」需另定并改行模型语义。

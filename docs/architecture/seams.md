@@ -541,6 +541,57 @@ force / missing、replace 不 archive、new-tab archive、首个文档 / 空工�
 **删除测试**：删掉 `TabTransition` → 四份清理 / 恢复清单重新散回 `switchTab`、`closeTab`、`onLoaded`、`enterEmptyState`；
 加一个 per-tab 能力又要逐个回这些流程补 hook，顺序与异步竞态只能靠真实冒烟守。
 
+## 6.12 view · 弹层生命周期（Overlay Lifecycle）
+
+**位置**：`src/view/overlay.ts`（view 层 DOM chrome；两个 adapter：`view/about/about-modal`、
+`view/panels/subtree-editor`）；领域名见 `CONTEXT.md`。ADR-0008 修订 2026-12-21；
+**已实现（2026-12-21）**。ImportLayer 与 Onboarding tour 不在栈内。
+
+```ts
+// src/view/overlay.ts
+export interface OverlayOptions {
+  root: HTMLElement;                 // body 直接子节点；open 前已可见、close 前已 hidden
+  backdrop: HTMLElement;             // root 内遮罩；点击请求关闭最上层
+  initialFocus?: HTMLElement | (() => HTMLElement | null); // 缺省取首个可聚焦元素
+  onDismiss(reason: 'escape' | 'backdrop'): void;           // adapter 自己 close → overlay.close()
+}
+export interface OverlayController {
+  open(): void;                      // 入栈并聚焦；已打开时只重给初始焦点
+  close(): void;                     // 出栈；仅栈顶关闭归还焦点，下层恢复可交互
+  isOpen(): boolean;
+  isTop(): boolean;
+}
+export function createOverlay(options: OverlayOptions): OverlayController;
+export function hasOpenOverlay(doc?: Document): boolean;       // 主窗口快捷键守卫
+```
+
+**不变式**
+- **一个 document 一个栈**：`WeakMap<Document, …>`；后打开的在上层。文档级**一个** capture keydown / click
+  监听（栈空即移除）：Esc / 遮罩只调栈顶 `onDismiss`；Tab 只在栈顶的可见、可用、可 Tab 元素间循环，栈顶
+  无焦点时拉回，首尾正反向回绕。`main.ts` 的窗口快捷键用 `hasOpenOverlay()` 守卫——About 打开时背景快捷键
+  也不生效（此前只有编辑器被守卫）。
+- **焦点归还**：`open` 记录 `document.activeElement`；栈顶关闭时，下面还有弹窗且 opener 在下层内就还给它，
+  否则聚焦下层初始目标；清栈后才还原 opener（断连 / 被隐藏则跳过）。关非栈顶不抢焦点；重开会记新 opener；
+  `SubtreeEditor` 的 CM6 异步就绪后仅在 `isTop()` 时聚焦编辑器。
+- **inert 与 aria-modal**：`document.body` 直接子元素中保留栈顶 root、其余 `inert`；原本就 inert 的不动、
+  只清本 module 从 false 改 true 的。`aria-modal="true"` 只在栈顶，关闭 / 下层摘除。`page.html` 的
+  editModal 不再静态写 `aria-modal`；遮罩点击由栈接，× 按钮仍由 adapter 的 `[data-close]` 关闭。
+- **adapter 边界**：About 保留内容 / 发布说明懒加载 / 缓存 / Tab 渲染；SubtreeEditor 保留 CM6 / apply /
+  lint / 诊断。两者都在 `close()` 先 hide root 再 `overlay.close()`。不动 CSS、不改入场动效；
+  导入层 / 导览层不加入栈（各自的状态机、110ms 出场、聚光灯与方向键仍归原 owner）。
+- **预算与共享 chunk**：`page.js` 59,699 B gz / 预算 59KB 未动；esbuild 新拆出 overlay 共享 chunk
+  （1.3KB gz，`page.js` 静态 import，实际首屏 +1.3KB），现有脚本把共享 chunk 记在 "lazy total"
+  （156.0 → 157.2KB）而非 `page.js`；这只是如实记录，未改预算口径。
+
+**测试面（已落地）**：`tests/unit/view/overlay.test.ts` **8 例**（node env，fake-dom 增加 document 级事件、
+`inert` 与键盘 payload）：打开 / 关闭的 focus、aria、inert 与还原；替代初始焦点的可聚焦筛选；Tab 回绕与
+窗外焦点；两层叠放的 Esc / 焦点 / aria；遮罩只命中栈顶；原有 inert；关下层不抢焦点 / 幂等 / 清监听；
+重新打开记录新 opener。`npm run check` 73 套 / **1627 条**全绿；`smoke:workspace` 64/64、`smoke-edit` 全绿；
+一次性 headless Chrome **33 项**全过（不入正式 smoke）。
+
+**删除测试**：删掉 `view/overlay` → 两个 dialog 重新各写 Esc / 遮罩 / 焦点归还 / 焦点陷阱 / 背景 inert；
+叠层时的栈顺序与主窗口快捷键守卫又散回各弹窗和 `main.ts`，焦点只能靠真实冒烟守。
+
 ## 7. 删除测试汇总
 
 - **S1 Worker 边界**：删掉 → 复杂度平移到每个 view + Worker 生命周期，`core` 只能靠真浏览器测。
@@ -553,6 +604,7 @@ force / missing、replace 不 archive、new-tab archive、首个文档 / 空工�
 - **app · 新手首访会话**：删掉 → 欢迎条、样本身份、复用/上限与导览中断重新散回 `main.ts` 的多个转换与入口；
   在途纪律无从单测。
 - **app · 标签转换**：删掉 → 切 / 关 / 替换 / 回空态重新各手写一份清理与恢复清单，新能力要回头补四处 hook。
+- **view · 弹层生命周期**：删掉 → 两个居中 dialog 的 Esc / 遮罩 / 焦点 / inert 各自重写，叠层仲裁没有 owner。
 
 ## 8. 「逻辑不动调渲染」承诺边界
 
