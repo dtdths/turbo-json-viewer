@@ -427,3 +427,78 @@ esbuild 三入口（page/worker/sw）+ code splitting；vitest 单测覆盖 core
       `onboarding-tour` 3.3 / `sample-doc` 0.7KB gz 懒加载 chunk 不变；懒加载总计 156.0KB 与基线相同
       （该数字在本次前已高于脚本打印的 146KB，不归因于本修订）。
     - `main.ts` **3697 → 3688 行**；行数不是目标——本次收益是 owner、退出规则与竞态纪律进入可单测的 module。
+
+## 修订（2026-12-21）：标签转换（Tab Transition）收成一个 app coordinator（候选 02）
+
+> 决策来源：`improve-codebase-architecture` 走查（2026-12-21，候选 02）+ `grilling` 三轮（Q1–Q16）。
+> **已实现（2026-12-21）**；本修订固定 owner、interface、阶段顺序与验收边界，落地结果见第 10 条。
+> §1「app 是唯一装配点」、§3「一个概念一个 module」与候选 01 的 `OnboardingSession` owner 不变。
+
+1. **问题**：切换、关闭、替换 / 新标签落地、回空态四类文档转换各自在 `main.ts` 手写一份清理 / 恢复清单；
+   加一个 per-tab 能力（最近是新手首访）就要回 `switchTab` / `closeTab` / `onLoaded` / `enterEmptyState`
+   逐处补 hook。`TabViewState` 已经把字段搬运收成一张表，但「谁先离开、谁后存档、何时通知、何时绑定、何时重画」
+   仍没有 owner。
+2. **一个 module**：`src/app/tab-transition.ts` 的 `TabTransition`，领域名**标签转换（Tab Transition）**
+   （`CONTEXT.md`）。它只承接会改变活动标签或文档组成的生命周期：切到已有标签、关闭任意标签（含关最后一个）、
+   新文档落地（replace / 新标签 / 首个文档）。改名、拖拽排序、标签条渲染、导入层本身仍归原 owner。
+3. **seam 形态**：app 层**零 DOM import 的同步 coordinator**；构造注入
+   `{ workspace, session, participants, shell, confirmClose, releaseRoot }`。`WorkspaceState` 仍是纯数据状态机，
+   由 coordinator 在正确阶段调用 `activate / add / replace / remove`；`session` 只用于 `documentLoaded` 的
+   `DocSession.land`。`shell` 是 main 的薄 presenter 端口：`bind(tab)`、`present(tab, ctx)`、`presentEmpty()`、
+   `focusTree()`、`rejectLoaded()`。公开命令只有
+   `switchTab(id): boolean`、`closeTab(id, {force?}): 'closed' | 'declined' | 'missing'`、
+   `documentLoaded(reply, target): boolean`；不公开 `enterEmptyState`，空态只作为关闭最后一个标签的结果发生。
+4. **阶段化参与者**：各 owner 在 main 的**同一注册点**声明可选同步 hooks；同一阶段内按注册顺序执行：
+   `leave`（旧活动标签仍活跃，清瞬时 UI / 在途）→ `archive`（仅标签保留并切走时）→ workspace 变更 →
+   `removed` / `replaced` → `bind` → `enter`（绑定后恢复本参与者状态）→ `present` → `focusTree`。
+   `leave` 是独立阶段而不是与 `archive` 混排：`ExpressionWorkspace.leave` 必须先退回文档会话并取消在途，
+   `TabViewState.archive = capture` 再存；不依赖参与者凑巧排在前面。每个参与者只关心自己的阶段，不 import 其他参与者。
+5. **注册顺序与舞台**：`TabViewState → ExpressionWorkspace → SubtreeEditor → Search → Outline → OnboardingSession`。
+   `TabViewState` 提供 `archive = capture` / `enter = restore` / `empty = clear`；`ExpressionWorkspace` 离开时
+   `back({silent:true})`（仅激活时）+ 总是 `cancel()`、enter 时重画结果条 / 行内反馈、empty 时 `clear()`；
+   `SubtreeEditor` 及其 `editingPath/editingRootId` 簿记在离开 / 空态时关闭；Search / Outline 只在同一注册点
+   提供薄适配器（不新造状态机）；`OnboardingSession` 不变，只适配阶段 hooks。
+6. **存档、删除与统一离开规则**：只有切换已有标签或开新标签时旧活动标签才 `archive`；关闭和替换会丢弃旧标签 /
+   旧文档，不再做无用 capture。关闭活动标签也走同一个 `leave`：关闭子树编辑器并清簿记、取消表达式在途并回文档树。
+   未保存修改由注入的 `confirmClose(tab)` 回答；`declined` 在 `leave` 之前返回、零副作用；`force` 跳过确认。
+   `releaseRoot(rootId)` 保持 fire-and-forget。关闭 / 移除的 `tabRemoved`、替换的 `tabReplaced`、进入 / 空态的
+   `tabChanged` 仍由 `OnboardingSession` 的现有公开 API 接住；`userImportStarted` 仍由导入入口直接发。
+7. **新文档落地顺序与失败回退**：`core.load`、`loadSeq` 竞态、`CANCELLED` / `PARSE`、导入层错误仍留 main 的
+   `importBuffer`；回包被接受后由 `documentLoaded` 完成剩余编排。先判 `add` 容量（放不下时不产生任何
+   `leave` / `archive` / `replace` 副作用，只释放新根并 `rejectLoaded`，`DocSession` 不落到失败的新根；
+   `importBuffer` 按 `documentLoaded` 的返回值回 `'ok'` / `'failed'`，`openSample` 不再可能把旧活动标签认成示例）；
+   replace 走 `replace → replaced → session.land → 释放旧根（新根已成功）`，new-tab / 首个文档走 `add →
+   session.land`，随后统一 `bind → enter → present`。旧 `onLoaded` 对 replace 的 capture 与对空工作区的强制
+   `activate` 都不再需要。
+8. **焦点与 Search debounce**：任何成功关闭后，若仍有标签，`shell.focusTree()`；空态由 `presentEmpty()` 聚焦
+   空态入口。修复旧的「3→2 关非活动标签时焦点没人接」缺口，普通关活动标签的行为不变。`searchTimer` 是 main 级
+   单例，`Search.leave` 清掉未触发的 debounce；切标签时上一标签未提交的输入不再落到新标签，已经 `begin` 的
+   pending 查询仍随标签存档在切回时重跑。
+9. **预算与红线**：实现移动现有代码、不复制清单；删除四份旧清单与 `restoreActiveTabView` 中重复的搜索 / 大纲恢复
+   并压缩实现后，`page.js` 仍为 **58.3KB gz（精确 59,674 字节）**，比候选 01 的 57.9KB 净增约 0.4KB，超原
+   58KB 上限约 0.3KB。按 Q7 暂停交给用户后，**用户 2026-12-21 明确选择 1：预算 58 → 59KB gz**；归因见第 10 条，
+   没有静默抬价。导览 / 示例仍动态 import，不改 CSS；既有懒加载总计高于脚本打印的 146KB 是历史项，不归因于本修订。
+10. **实现结果（2026-12-21）**：新增 `src/app/tab-transition.ts`（208 行，纯 TS、零 DOM import）的
+    `TabTransition`、六个阶段 hooks、`TabTransitionDeps` / `TabTransitionShell`；`main.ts` 删除旧
+    `switchTab` / `closeTab` / `onLoaded` / `enterEmptyState` / `resetTabStateForNewDoc` 实现与四份清理清单，
+    改为同一注册点 + `shell` presenter（`main.ts` 3688 → **3655 行**）；Search / Outline / SubtreeEditor /
+    ExpressionWorkspace / TabViewState / OnboardingSession 通过薄适配器参与。
+    - **测试**：新增 `tests/unit/app/tab-transition.test.ts`（node env，真实 `WorkspaceState` + 真实 `DocSession` +
+      记录型假参与者 / 假 shell / 端口）**11 例**：switch 的 leave→archive→activate→bind→enter→present→focus
+      全顺序与同标签 / 未知标签 no-op；关活动 / 非活动 / 最后一个标签；确认拒绝零副作用；force 与 missing；
+      replace 不 archive 且先 land 后释放旧根；new-tab 先 archive 旧标签；空工作区 replace 按首个文档；
+      容量不足零副作用。保留 `tab-view-state.test.ts` 21 例与 `onboarding-session.test.ts` 16 例；
+      单测 **1608 → 1619**（71 → 72 套），`npm run check` 全绿（typecheck + vitest + build）。
+    - **真实浏览器验证**：`npm run smoke:workspace` **64/64 OK**；一次性 headless Chrome（不入仓库 smoke、不扩 dev hook）
+      另验：切标签 / 关活动标签 / 替换当前文档都会关闭子树编辑器并清编辑簿记；输入未提交的搜索后 250ms 内切标签，
+      旧查询不会落到新标签；关非活动标签（3→2）后焦点回树，关最后标签后焦点回 `emptyInner`；对手册里的
+      两个首访一次性检查复跑仍 OK；0 page exception / 0 console error。
+    - **行为差异（统一规则修正，已测）**：关活动标签现在也关闭子树编辑器并 `expression.back + cancel`；replace 不再
+      capture 旧存档；关非活动标签只要还剩标签就把焦点放回树；Search debounce 在离开活动标签时清除。
+    - **体积**：`page.js` 57.9 → **58.3KB gz（预算 58 → 59 经用户 2026-12-21 拍板；精确 59,674 B）**；
+      实测归因：新增 `TabTransition` 本体约 +0.46KB gz、单一注册点 / 适配约 +0.33KB gz，删除旧清单与重复
+      restore 逻辑抵消约 0.40KB；`page.css` 11.6 / `worker.js` 66.3 不变；`onboarding-tour` 3.3 /
+      `sample-doc` 0.7 仍懒加载，懒加载总计 156.0KB 不变；`build.mjs` 的打印预算同步为 59KB。
+    - **被否决**：让 main 保留四类转换、只抽参与者接口（顺序知识仍散在四处）；事件总线 / 订阅 `WorkspaceState`
+      （顺序回到隐式时序，且有「导入层已打开但文档未变」盲区）；把 coordinator 并进 `WorkspaceState` 或
+      `TabViewState`（一个管纯数据，一个管字段存档，均不是跨模块流程 owner）；把 `OnboardingSession` 拆回 main。

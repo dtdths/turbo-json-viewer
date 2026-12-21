@@ -43,6 +43,7 @@ import {
 import { ImportLayer } from './import/layer';
 import { ExpressionWorkspace } from './expression-workspace';
 import { OnboardingSession } from './onboarding-session';
+import { TabTransition, type TabEnterContext } from './tab-transition';
 import { incomingTokenFromHash, suspectedTruncated, takeIncoming } from './incoming-selection';
 import { incomingErrorText } from '../view/incoming-copy';
 import type { IncomingStore } from '../shared/incoming';
@@ -68,7 +69,7 @@ import type {
   Row,
   SortOrder,
 } from '../protocol/types';
-import type { EditReply, LoadReply, RootVersion } from '../protocol/messages';
+import type { EditReply, RootVersion } from '../protocol/messages';
 import { DocSession, type LandingPlan } from './doc-session';
 import type { ViewAnchor } from '../viewmodel/tab-view-data';
 import { TabViewState } from './tab-view-state';
@@ -79,12 +80,7 @@ import {
   type WorkspaceHookState,
 } from './dev-hook';
 import { EditState } from '../viewmodel/edit-state';
-import {
-  WorkspaceState,
-  type TabInput,
-  type TabRuntime,
-  type TabState,
-} from '../viewmodel/workspace-state';
+import { WorkspaceState, type TabRuntime, type TabState } from '../viewmodel/workspace-state';
 import { SubtreeEditor } from '../view/panels/subtree-editor';
 import { SettingsState, type SettingsKey } from '../viewmodel/settings-state';
 import {
@@ -276,9 +272,11 @@ tree.mount();
 
 /* 标签条（#18 / ADR-0009 §1）：只渲染 DOM；切换/关闭/新增的语义全在 app 层 */
 const tabStrip = new TabStrip(el('tabStrip'), {
-  onSelect: (id) => switchTab(id),
+  onSelect: (id) => {
+    tabTransition.switchTab(id);
+  },
   onClose: (id) => {
-    void closeTab(id);
+    tabTransition.closeTab(id);
   },
   onAdd: () => {
     onboarding.userImportStarted();
@@ -490,7 +488,8 @@ function activeTab(): TabState | null {
 }
 
 /**
- * 绑定一个标签：换 adapter 引用 + 重挂订阅 + 恢复该标签的会话/选中/非 adapter 视图态。
+ * 绑定一个标签：换 adapter 引用 + 重挂订阅 + 恢复该标签的 DocSession / meta / 选中。
+ * 每标签视图存档的恢复由 TabTransition 的 TabViewState 参与者调用 `tabView.restore`；
  * 不取窗口、不重画面板（那部分在 `restoreActiveTabView`，加载路径用 applyLanding 自己推）。
  */
 function bindTab(tab: TabState): void {
@@ -507,8 +506,6 @@ function bindTab(tab: TabState): void {
   });
   meta = tab.meta;
   selected = tab.selected;
-  // 5 个视图字段 + 表达式视图的瞬时复位都在这里（accessor 表驱动，见 tabView 装配处）
-  tabView.restore(tab);
   clearStatusHint();
   refreshHookDeps();
 }
@@ -551,22 +548,7 @@ function restoreActiveTabView(): void {
   tree.scrollToPx(view.scrollTopPx);
   setSelection(selected);
   rowSource.requestWindow();
-  // 搜索：命中集 / 面板输入框都换成本标签的（SearchPanel.render 会在输入框未聚焦时同步值）
-  searchJumped = false;
-  applySearchToTree();
-  renderSearch();
-  // 切回时该标签有在途搜索：Worker 侧回包早已丢失（seq 被新查询取代），重跑一次
-  if (searchState.pending && searchState.query !== '') void runSearch(searchState.query);
-  // 大纲：按新根重新打开（面板开合是工作区级，数据按标签）
-  void outlineState.open(tab.rootId).then(() => {
-    if (workspace.activeId === tab.id) setSelection(selected);
-  });
   renderTabChrome();
-  // 表达式结果条：新标签没有激活的结果视图 → 隐藏（结果本体按标签保留在存档）
-  expression.renderBar();
-  // 表达式行内反馈随标签（#58）：先抹掉上一个标签的错误/状态行，再按本标签存档回填
-  // （面板是单实例，光恢复镜像不会重画这一行；切语言路径仍只走 applyInlineText）
-  expression.renderAfterTabSwitch();
   // 原文视图：正看原文 → 为该标签重新 open（本标签已有索引元信息时 open 会复用 worker 侧索引）
   if (isRawView()) {
     const savedRaw = view.rawScrollTopPx;
@@ -583,85 +565,53 @@ function restoreActiveTabView(): void {
   scheduleProfile();
 }
 
-/** 切标签：存档旧标签 → 换绑定 → 重绘（不关根、不重解析，ADR-0009 §3）。 */
-function switchTab(id: string): void {
-  if (id === workspace.activeId) return;
-  if (activeTab()) {
-    // 表达式结果视图是文档级临时视图：切走先回文档树（结果保留在本标签存档，重进可恢复）
-    if (expression.active) expression.back({ silent: true });
-    expression.cancel();
-    tabView.capture();
-  }
-  if (!workspace.activate(id)) return;
-  onboarding.tabChanged(id);
-  // 编辑器是文档级会话：切标签即关闭（半开的 Apply 不得落到新标签）
+/** 编辑器是文档级会话：统一离开规则下由 SubtreeEditor 参与者关闭并清 app 侧簿记。 */
+function closeEditorSession(): void {
   if (subtreeEditor.isOpen()) subtreeEditor.close();
   editingPath = null;
   editingRootId = null;
-  const tab = activeTab();
-  if (!tab) return;
-  bindTab(tab);
-  restoreActiveTabView();
-  if (document.body.dataset.panel === 'expression') setPanel('expression');
-  focusTree();
+}
+
+/** shell.present：新文档落地（replace / 新标签 / 首个文档）→ 以 LandingPlan 重画。 */
+function presentLoadedTab(tab: TabState, ctx: TabEnterContext): void {
+  const plan = ctx.plan!;
+  if (ctx.kind === 'replace') {
+    // 替换复用 runtime：编辑状态机与原文窗口按新文档清空；searchState 由 Search 参与者复位。
+    tab.runtime.editState.clear();
+    tab.runtime.rawSource.clear();
+    rawOpenSeq += 1;
+    fidelitySeq += 1;
+    fidelityPending = false;
+  }
+  importLayer.hide();
+  renderTabChrome();
+  applyLanding(plan);
+  rowSource.setMetrics(metrics());
+  rowSource.requestWindow();
+  setPanel('doc');
+  expression.refreshExamples();
+  void setViewMode(settings.uiState().viewMode === 'raw' ? 'raw' : 'tree', { persist: false });
+  resetFidelity();
+  scheduleFidelityScan();
+  // 文档概要（#43 / ADR-0025 §2）：换文档后首帧之后按需采样（右栏未折叠才调度）
+  clearProfile();
+  scheduleProfile();
+  maybeShowWorkspaceMemoryHint(tab);
 }
 
 /**
- * 关闭标签（ADR-0009 §4）：先释放 Worker 根（closeRoot，幂等），再从工作区移除；
- * 关的是活动标签 → 激活相邻标签（WorkspaceState 选右邻→左邻）；关掉最后一个 → 回空态。
- * 有未导出的临时修改时先确认（用户 2026-11-11 拍板：确认后关闭）。
+ * shell.presentEmpty：参与者已清空各自状态，这里把 adapter 回落到新的空 runtime 并复位剩余 chrome。
+ * 空态 = 导入层初始形态（ADR-0009 §4）。
  */
-async function closeTab(id: string, opts: { force?: boolean } = {}): Promise<void> {
-  const tab = workspace.get(id);
-  if (!tab) return;
-  if (
-    !opts.force &&
-    tab.runtime.editState.dirty &&
-    !window.confirm(t('app.confirm.closeTab', { name: tab.name }))
-  ) {
-    return;
-  }
-  const wasActive = workspace.activeId === id;
-  const result = workspace.remove(id);
-  if (!result) return;
-  onboarding.tabRemoved(id);
-  // closeRoot 幂等（未知根回 closed:false）；失败不阻断关闭
-  void core.closeRoot(result.removed.rootId).catch(() => undefined);
-  // 关到只剩 1 个 → 标签条隐藏：焦点必须离开被移除的标签，回树（a11y）
-  if (workspace.size === 1) focusTree();
-  if (workspace.size === 0) {
-    enterEmptyState();
-    return;
-  }
-  if (!wasActive) return;
-  expression.cancel();
-  const next = activeTab();
-  if (!next) return;
-  onboarding.tabChanged(next.id);
-  bindTab(next);
-  restoreActiveTabView();
-  if (document.body.dataset.panel === 'expression') setPanel('expression');
-  focusTree();
-}
-
-/** 关掉最后一个标签 → 回到初始空态（导入层 + 全部入口禁用，ADR-0009 §4）。 */
-function enterEmptyState(): void {
+function presentEmptyState(): void {
   session.restore({ rootId: null, docRevision: 0, rowVersion: 0, totalRows: 0 });
   meta = null;
   selected = null;
-  rawMetaInfo = null;
-  fidelity = null;
   fidelityPending = false;
   fidelitySeq += 1;
   // 文档概要（#43 / ADR-0025 §8）：回空态 = 清空，不采
   clearProfile();
   rawOpenSeq += 1;
-  // 表达式工作区先清（结果本体 + 行内反馈 + 在途闸门），再清每标签视图存档
-  expression.clear();
-  // 视图存档的镜像一并复位（#58：对照锚点 / 表达式反馈 / 搜索解析错误 / 保真下标）
-  tabView.clear();
-  editingPath = null;
-  subtreeEditor.close();
   // adapter 回落到新的空 runtime（旧标签的 adapter 已随标签一起丢弃）
   emptyRuntime = createTabRuntime();
   rowSource = emptyRuntime.rowSource;
@@ -669,13 +619,11 @@ function enterEmptyState(): void {
   searchState = emptyRuntime.searchState;
   editState = emptyRuntime.editState;
   bindRuntimeSubscriptions();
-  // 视图复位
+  // 视图复位（searchState 的新空实例重新渲染到面板；搜索选项已由 TabViewState.clear 复位）
   tree.setSearch(null);
   tree.setSelected(null);
   rawView.scrollToPx(0);
-  searchOpts = { caseSensitive: false, regex: false, wholeWord: false };
-  resetSearch();
-  outlineState.close();
+  renderSearch();
   document.body.dataset.view = 'tree';
   viewTreeBtn.classList.add('is-active');
   viewTreeBtn.setAttribute('aria-pressed', 'true');
@@ -683,7 +631,6 @@ function enterEmptyState(): void {
   viewRawBtn.setAttribute('aria-pressed', 'false');
   // 导入层回初始空态（渲染 + 显示；入场自动重播）
   importLayer.showInitial();
-  onboarding.tabChanged(null);
   setExportButtonsDisabled(true);
   expandAllBtn.disabled = true;
   collapseAllBtn.disabled = true;
@@ -1227,8 +1174,7 @@ async function importBuffer(
       void core.closeRoot(reply.rootId).catch(() => undefined);
       return 'failed';
     }
-    onLoaded(reply, resolvedTarget);
-    return 'ok';
+    return tabTransition.documentLoaded(reply, resolvedTarget) ? 'ok' : 'failed';
   } catch (error) {
     if (loadId !== loadSeq) return 'failed';
     const coreError = CoreError.from(error);
@@ -1299,98 +1245,6 @@ async function downloadImportedSelection(): Promise<void> {
 async function importFile(file: File, target?: 'replace' | 'new-tab'): Promise<void> {
   const buffer = await file.arrayBuffer();
   await importBuffer('file', buffer, file.name || 'document.json', target);
-}
-
-/**
- * 替换标签前的状态复位（复用 runtime，但上一份文档的搜索/编辑/原文/反馈都要清干净）。
- * 新标签不需要（runtime 是新建的，存档由 `WorkspaceState.add` 初始化）。
- */
-function resetTabStateForNewDoc(tab: TabState): void {
-  tab.runtime.searchState.begin('', searchOpts);
-  tab.runtime.editState.clear();
-  tab.runtime.rawSource.clear();
-  // 视图存档已由 `workspace.replace` 就地复位（换文档 = 上一份作废，见 WorkspaceState.replace）
-  rawOpenSeq += 1;
-  fidelitySeq += 1;
-  fidelityPending = false;
-  expression.cancel();
-}
-
-/**
- * 一次 load 回包落到工作区（#18 / ADR-0009 §4–§5）：
- * - `new-tab`：新增标签并激活（新 runtime 天然干净）；
- * - `replace`：替换活动标签的根（保留标签 id / runtime；**先成功 load 再 closeRoot 旧根**，
- *   这样新文档解析失败时原标签不会被掏空）。
- * 之后统一按新文档重画：版本落地 / 提示条 / 搜索 / 大纲 / 原文 / 表达式示例 / 视图模式。
- */
-function onLoaded(reply: LoadReply, target: 'replace' | 'new-tab'): void {
-  const input: TabInput = {
-    rootId: reply.rootId,
-    name: reply.meta.name,
-    bytes: reply.meta.bytes,
-    meta: reply.meta,
-    docRevision: reply.docRevision,
-    rowVersion: reply.rowVersion,
-    totalRows: reply.totalRows,
-  };
-  const active = workspace.active();
-  const replaceTarget = target === 'replace' ? active : null;
-  // 0) 表达式结果视图是临时换根：先回文档树，否则下面 tabView.capture() 会把 expr 根的
-  //    rowVersion/totalRows/selected 当成文档版本存进标签（切回来 STALE_ROOT + 行数错）
-  if (expression.active) expression.back({ silent: true });
-  // 1) 切走前存档当前活动标签（版本字段 / 选中 / 滚动）
-  if (active) tabView.capture();
-  const oldRootId = replaceTarget?.rootId ?? null;
-
-  // 2) 会话落地（document 意图：换版本 + 回顶 + 清选中）
-  const plan = session.land(reply, { kind: 'document' });
-
-  // 3) 绑定标签（替换保留 id/runtime；新标签新建 runtime）
-  const tab = replaceTarget ? workspace.replace(replaceTarget.id, input) : workspace.add(input);
-  if (!tab) {
-    // 兜底：软上限在 UI 已禁用；真发生则释放刚建的根，工作区保持不变
-    void core.closeRoot(reply.rootId).catch(() => undefined);
-    importLayer.hide();
-    showToast(t('app.tabs.limitNoOpen', { n: workspace.max }), 3000, 'error');
-    return;
-  }
-  workspace.activate(tab.id);
-  // 4) 替换场景：复用 runtime，但必须清掉上一份文档的全部状态
-  if (replaceTarget) {
-    resetTabStateForNewDoc(tab);
-    onboarding.tabReplaced(replaceTarget.id);
-  }
-  onboarding.tabChanged(tab.id);
-  bindTab(tab);
-  editingPath = null;
-  subtreeEditor.close();
-
-  // 5) 旧根释放（幂等；失败不影响新文档）
-  if (oldRootId !== null && oldRootId !== reply.rootId) {
-    void core.closeRoot(oldRootId).catch(() => undefined);
-  }
-
-  // 6) 视图重画
-  importLayer.hide();
-  renderTabChrome();
-  applyLanding(plan);
-  rowSource.setMetrics(metrics());
-  rowSource.requestWindow();
-  resetSearch();
-  // 新文档：重置大纲并加载根页（面板此刻可能未打开，数据先备好）
-  void outlineState.open(reply.rootId);
-  setPanel('doc');
-  // 新文档：表达式示例按新顶层字段重算（面板未打开也先备好）
-  expression.refreshExamples();
-  focusTree();
-  void setViewMode(settings.uiState().viewMode === 'raw' ? 'raw' : 'tree', { persist: false });
-  // 保真扫描按新根重排（resetFidelity 递增 seq 丢弃旧在途），再调度首帧后扫描
-  resetFidelity();
-  scheduleFidelityScan();
-  // 文档概要（#43 / ADR-0025 §2）：换文档后首帧之后按需采样（右栏未折叠才调度）
-  clearProfile();
-  scheduleProfile();
-  maybeShowWorkspaceMemoryHint(tab);
 }
 
 /**
@@ -3503,8 +3357,12 @@ function buildDevHookDeps(): DevHookDeps {
         importText: async (text, name) => {
           await importBuffer('file', text, name, 'new-tab');
         },
-        switchTab: (id) => switchTab(id),
-        closeTab: (id) => closeTab(id, { force: true }),
+        switchTab: (id) => {
+          tabTransition.switchTab(id);
+        },
+        closeTab: async (id) => {
+          tabTransition.closeTab(id, { force: true });
+        },
       },
     },
   };
@@ -3615,7 +3473,9 @@ const onboarding = new OnboardingSession({
     const outcome = await importBuffer('file', document.data, document.name, document.target);
     return outcome === 'ok' ? workspace.activeId : null;
   },
-  switchTab: (tabId) => switchTab(tabId),
+  switchTab: (tabId) => {
+    tabTransition.switchTab(tabId);
+  },
   showTabLimit: (maxTabs) => showToast(t('app.tabs.limit', { n: maxTabs }), 3000, 'error'),
   setPanel: (panel) => setPanel(panel),
   setViewMode: (mode) => {
@@ -3625,6 +3485,113 @@ const onboarding = new OnboardingSession({
   loadTour: async (host) => {
     const { createOnboardingTour } = await import('../view/onboarding/onboarding-tour');
     return createOnboardingTour(host);
+  },
+});
+
+/* ---------------- 标签转换（Tab Transition，ADR-0008 修订 2026-12-21）：唯一注册点 ---------------- */
+/**
+ * 参与者顺序 = 同阶段执行顺序：先恢复/清空每标签存档，再让表达式与面板按恢复后的状态重画/关闭。
+ * `archive` 是独立阶段，所以 TabViewState 排在前面也不会先于 ExpressionWorkspace.leave 执行。
+ */
+const tabTransition = new TabTransition({
+  workspace,
+  session,
+  participants: [
+    {
+      archive() {
+        tabView.capture();
+      },
+      enter(tab) {
+        tabView.restore(tab);
+      },
+      empty() {
+        tabView.clear();
+      },
+    },
+    {
+      leave() {
+        if (expression.active) expression.back({ silent: true });
+        expression.cancel();
+      },
+      enter() {
+        expression.renderBar();
+        expression.renderAfterTabSwitch();
+      },
+      empty() {
+        expression.clear();
+      },
+    },
+    { leave: closeEditorSession, empty: closeEditorSession },
+    {
+      leave() {
+        // 未触发的 debounce 不能落到下一个活动标签；已 begin 的 pending 仍随标签存档重跑。
+        window.clearTimeout(searchTimer);
+      },
+      enter(_tab, ctx) {
+        if (ctx.plan === null) {
+          searchJumped = false;
+          applySearchToTree();
+          renderSearch();
+          // 切回时该标签有在途搜索：Worker 侧回包早已丢失（seq 被新查询取代），重跑一次
+          if (searchState.pending && searchState.query !== '') void runSearch(searchState.query);
+        } else {
+          resetSearch();
+        }
+      },
+      empty: resetSearch,
+    },
+    {
+      enter(tab, ctx) {
+        const opened = outlineState.open(tab.rootId);
+        if (ctx.plan === null) {
+          void opened.then(() => {
+            if (workspace.activeId === tab.id) setSelection(selected);
+          });
+        }
+      },
+      empty() {
+        outlineState.close();
+      },
+    },
+    {
+      removed(tabId) {
+        onboarding.tabRemoved(tabId);
+      },
+      replaced(tabId) {
+        onboarding.tabReplaced(tabId);
+      },
+      enter(tab) {
+        onboarding.tabChanged(tab.id);
+      },
+      empty() {
+        onboarding.tabChanged(null);
+      },
+    },
+  ],
+  shell: {
+    bind: bindTab,
+    present(tab, ctx) {
+      if (ctx.plan) presentLoadedTab(tab, ctx);
+      else {
+        restoreActiveTabView();
+        if (document.body.dataset.panel === 'expression') setPanel('expression');
+      }
+    },
+    presentEmpty: presentEmptyState,
+    focusTree,
+    rejectLoaded() {
+      importLayer.hide();
+      showToast(t('app.tabs.limitNoOpen', { n: workspace.max }), 3000, 'error');
+    },
+  },
+  confirmClose(tab) {
+    return (
+      !tab.runtime.editState.dirty ||
+      window.confirm(t('app.confirm.closeTab', { name: tab.name }))
+    );
+  },
+  releaseRoot(rootId) {
+    void core.closeRoot(rootId).catch(() => undefined);
   },
 });
 

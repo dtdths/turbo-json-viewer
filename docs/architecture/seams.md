@@ -473,7 +473,7 @@ export function suspectedTruncated(text: string): boolean;           // ≥16384
 - **不碰 DOM / Worker**：聚光灯 UI 是 `view/onboarding/onboarding-tour` 的 view adapter；欢迎条 DOM 由 main 的薄
   presenter 写；session 不 import core、不订阅 `WorkspaceState`。
 - **在途纪律**：示例打开单飞（重复触发合并），中断/标签变化同时作废在途尝试，迟到结果不得认领标签或启动导览。
-- **行为与预算**：普通流程用户可见行为保持；导览 UI 与示例 JSON 继续动态 import，首帧 `page.js` 仍守 58KB gz，
+- **行为与预算**：普通流程用户可见行为保持；导览 UI 与示例 JSON 继续动态 import，首帧 `page.js` 守当时 58KB gz（候选 02 后预算 59，见 §6.11），
   不改 CSS；若超预算先停下单独决定。
 
 **测试面（已落地）**：`tests/unit/app/onboarding-session.test.ts`（node env；假 workspace/opener/presenter/tour factory）
@@ -483,6 +483,63 @@ export function suspectedTruncated(text: string): boolean;           // ≥16384
 
 **删除测试**：删掉 → 首访规则重新散回 `switchTab`、`closeTab`、`onLoaded`、`enterEmptyState`、各导入入口与启动尾部；
 在途与退出时序只剩真实冒烟或手测能守。
+
+## 6.11 app · 标签转换（Tab Transition）
+
+**位置**：`src/app/tab-transition.ts`（纯 TS、零 DOM import）；领域名见 `CONTEXT.md`。ADR-0008 修订 2026-12-21；
+**已实现（2026-12-21）**。
+
+```ts
+// src/app/tab-transition.ts
+export class TabTransition {
+  constructor(deps: TabTransitionDeps); // workspace / session(land) / participants / shell / confirmClose / releaseRoot
+  switchTab(tabId: string): boolean;     // 同标签 / 未知标签 → false，无副作用
+  closeTab(tabId: string, opts?: { force?: boolean }): 'closed' | 'declined' | 'missing';
+  documentLoaded(reply: LoadReply, target: 'replace' | 'new-tab'): boolean; // 容量不足 → false
+}
+export interface TabTransitionParticipant {
+  leave?(ctx: { tab: TabState; kind: 'switch' | 'close' | 'replace' | 'open-new' }): void;
+  archive?(tab: TabState): void;
+  removed?(tabId: string): void;
+  replaced?(tabId: string): void;
+  enter?(tab: TabState, ctx: { kind: 'switch' | 'close-neighbor' | 'replace' | 'open-new';
+                               plan: LandingPlan | null }): void;
+  empty?(): void;
+}
+```
+
+**不变式**
+- **一个顺序 owner**：切到已有标签、关闭（含回空态）、替换 / 新标签落地全部经 `TabTransition`；`main.ts` 只保留
+  同一处的参与者注册与 `shell` presenter（`bind` / `present` / `presentEmpty` / `focusTree` / `rejectLoaded`）。
+  不引入事件总线、不让模块订阅 `WorkspaceState`；`WorkspaceState` 仍是纯数据状态机。
+- **阶段顺序固定**：`leave`（旧活动标签仍活跃）→ `archive`（仅切到保留标签 / 开新标签）→ workspace 变更 →
+  `removed` / `replaced` → `bind` → `enter` → `present` → `focusTree`；关到空态是 remove → removed → release →
+  `empty` → `presentEmpty`。**只有 `leave` 全部跑完才 `archive`**：表达式先退回文档会话，`TabViewState` 再 capture。
+  同一阶段内按注册顺序：`TabViewState → ExpressionWorkspace → SubtreeEditor → Search → Outline → OnboardingSession`。
+- **存档规则**：切换 / 开新标签时旧标签保留 → capture；关闭与替换会丢弃旧标签 / 旧文档 → 不 archive。新标签落地
+  先判容量，放不下时不产生 `leave` / `archive` / `replace`，只释放新根并 `rejectLoaded`，`DocSession` 不被落地到
+  失败的新根；replace 在新文档成功入工作区并 `session.land` 后才释放旧根。
+- **统一离开规则**：关活动标签也走 `leave`（关闭子树编辑器、清 app 侧编辑簿记、作废表达式在途并回文档树）；
+  替换当前文档不再做无用的 archive。关闭前若未保存修改，`confirmClose(tab)` 为 false 即 `declined` 且零副作用；
+  `force` 绕过确认；`releaseRoot` fire-and-forget。
+- **焦点**：任何成功关闭后，若仍有标签 → `shell.focusTree()`；空态 → `shell.presentEmpty()` 把焦点交给空态入口。
+- **Search debounce**：`Search.leave` 清掉未触发的 `searchTimer`，未提交输入不得落到下一个标签；已经 `begin`
+  的 pending 查询仍随标签存档在切回时重跑。
+- **Onboarding 契约不变**：`OnboardingSession` 的公开 API 与 16 条单测保持；参与者把 removed / replaced /
+  enter / empty 适配到 `tabRemoved` / `tabReplaced` / `tabChanged(id)` / `tabChanged(null)`；
+  `userImportStarted` 仍由导入入口直接发。
+- **预算**：首屏 `page.js` 58.3KB gz；2026-12-21 用户明确批准预算 **58 → 59KB gz**（原 58 已无法容纳已确认的
+  跨模块顺序层；没有静默抬价），其余 CSS / worker / 懒加载块不变。
+
+**测试面（已落地）**：`tests/unit/app/tab-transition.test.ts`（node env；真实 `WorkspaceState` + 真实 `DocSession` +
+记录型假参与者 / 假 shell/端口）**11 例**：switch 的完整阶段顺序与 no-op、关活动 / 非活动 / 最后一个、确认拒绝、
+force / missing、replace 不 archive、new-tab archive、首个文档 / 空工作区 replace、容量不足零副作用。
+保留 `tab-view-state.test.ts` 21 例与 `onboarding-session.test.ts` 16 例；`npm run check` 72 套 / 1619 条全绿、
+`smoke:workspace` 64/64；一次性 headless Chrome 另验编辑器切换/关闭/替换时关闭、搜索 debounce 不串标签、
+关非活动标签后焦点回树与空态焦点（0 page 异常 / 0 console error，不入正式 smoke）。
+
+**删除测试**：删掉 `TabTransition` → 四份清理 / 恢复清单重新散回 `switchTab`、`closeTab`、`onLoaded`、`enterEmptyState`；
+加一个 per-tab 能力又要逐个回这些流程补 hook，顺序与异步竞态只能靠真实冒烟守。
 
 ## 7. 删除测试汇总
 
@@ -495,6 +552,7 @@ export function suspectedTruncated(text: string): boolean;           // ≥16384
 - **app · 选区导入**：删掉 → 右键入口消失；或退回「SW 直连文档 / 页面读全局变量」，一次性 token 与刷新去重只能靠真机手测。
 - **app · 新手首访会话**：删掉 → 欢迎条、样本身份、复用/上限与导览中断重新散回 `main.ts` 的多个转换与入口；
   在途纪律无从单测。
+- **app · 标签转换**：删掉 → 切 / 关 / 替换 / 回空态重新各手写一份清理与恢复清单，新能力要回头补四处 hook。
 
 ## 8. 「逻辑不动调渲染」承诺边界
 
