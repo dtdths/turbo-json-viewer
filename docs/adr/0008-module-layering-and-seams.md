@@ -364,3 +364,66 @@ esbuild 三入口（page/worker/sw）+ code splitting；vitest 单测覆盖 core
 10. **已知偶发**：`smoke-export` 的 `menu:select-restores-focus` 在本机偶发红（本次三轮里两红一绿）；
     已用同一插桩在干净 `97f065c` worktree 复现（选完导出项后焦点落在 `body`、按钮可聚焦），
     **与本修改无关**，属既有环境级偶发。
+
+## 修订（2026-12-21）：新手首访会话收成一个 app module（`onboarding-session`）
+
+> 决策来源：`improve-codebase-architecture` 走查（2026-12-21，候选 01）+ `grilling` 三轮（Q1–Q13）。
+> **已实现（2026-12-21）**；本修订固定 owner、seam 形态与验收边界，落地结果见第 11 条。
+> §1「app 是唯一装配点」与 §3「一个概念一个 module」不变。
+
+1. **问题**：`main.ts` 是最近 80 次提交里最高频的源码文件（29 次）；2026-12-14 的新手导览只新增了一个 feature，
+   却在 `main.ts` 落下了约十个接线点——`sampleTabId`、`tour`、欢迎条可见性、`onboardingDone` 写入、示例加载与
+   8 标签上限检查、切/关/替换标签时的中断、导入入口前的手工 `tour?.stop('abort')`、语言重画。规则与接线分居，
+   且只有 view 的步骤/布局有单测；controller、复用与中断规则无 runtime 测试。
+2. **一个 module**：`src/app/onboarding-session.ts` 的 `OnboardingSession`，领域名**新手首访会话（Onboarding Session）**
+   （`CONTEXT.md`）。它独占欢迎条的显隐决策、`onboardingDone` 的写入、示例标签的身份/复用/重播/上限、导览 controller
+   的启动/停止/被中断，以及示例 JSON 的选择与懒加载。新手导览的聚光灯 DOM 仍是 `view/onboarding/onboarding-tour`
+   的 view adapter；欢迎条留在 `page.html`，其 DOM 读写与按钮转发是 `main.ts` 里的一层薄 presenter，不再另造 view module。
+3. **seam 形态**：app 层**注入式 controller**，零 DOM import。用户动作走按领域语义命名的小命令；app 的导入入口与
+   标签转换走生命周期信号。示例/导览的懒加载依赖、打开文档动作（适配现有 `importBuffer`）、切换面板/视图模式、
+   焦点归还、设置查询与写入、欢迎条 presenter 全部由装配处注入；session 不接触 Worker、`WorkspaceState` 内部或 DOM。
+   不暴露通用 `dispatch(event)`，也不把整块 `main` / `WorkspaceState` 当依赖传进去。
+4. **示例标签身份**：由 session 私有持有（页面侧 tab id），**不写进 `WorkspaceState` / `TabState`，不持久化**。
+   示例被用户改名或编辑后仍认这个标签；只有关闭它或用别的文档替换它时才清掉。示例以普通标签打开，仍走现有
+   导入管线与「新标签」落点（不受设置 `importTarget` 影响）；8 标签上限拒绝仍沿用既有 toast。
+5. **中断信号**：外部导入入口（粘贴 / 拖放 / 导入按钮 / ⌘O）、标签切换/关闭、示例标签被替换、回到空态，由 app
+   向 session 发语义信号；session 决定取消导览、清示例身份或同步欢迎条。**不订阅 `WorkspaceState`**——订阅既看不到
+   「导入层已打开但文档尚未变」，也会在将来抽 tab transition module 时形成第二套时序。session 自己发起的示例打开
+   不算「用户导入中断」。
+6. **在途与迟到**：示例打开同一时刻只允许一次在途；重复触发合并到同一次尝试。中断或标签变化使在途尝试失效，
+   迟到结果不得再认领示例标签或启动导览。这个不变式由 controller 内部消化；调用方不持有 `seq`/版本号来防守。
+7. **行为基线**：普通流程的用户可见行为与时机不变（Q3-A）；竞态语义按第 6 条收口（Q10-A，不再复刻快速连点可能开两份
+   示例的旧行为）。以下粗糙点本轮**保留**并记为已知差距：欢迎条/`onboardingDone` 仍可能在示例成功打开前就被 dismiss；
+   选区导入打开的页面仍不提前写 `onboardingDone`；真实聚光灯 DOM、焦点与动效仍不在单测里。
+8. **测试面**：新增 `tests/unit/app/onboarding-session.test.ts`（node env，注入假 workspace / opener / presenter /
+   tour factory）：首次欢迎条、示例加载成功/失败、8 标签上限、复用与重播、改名/编辑后身份保留、切/关/替换/导入入口
+   中断、`onboardingDone` 写入、单飞与迟到结果作废。现有 `tests/unit/view/onboarding-tour.test.ts` 继续守 view 的步骤、
+   布局、SVG 与示例解析。本轮**不新增**浏览器 smoke（不扩 dev hook）；留待真实 DOM/焦点验证任务。
+9. **预算与懒加载红线**：`page.js` 仍守 **58KB gz** 上限；导览 UI / SVG 与示例 JSON 继续走动态 import，不挪回首帧，
+   不改 CSS。新增 module 若把 `page.js` 顶过预算，先停下来单独决定，不静默抬预算。
+10. **被否决**：(a) 只管示例标签与导览、欢迎条判断继续留 `main.ts`（同一套首访规则两个 owner）；
+    (b) 纯 `Plan` 状态机让 main 执行（懒加载、controller 身份与异步顺序又流回 main）；
+    (c) 并进 `viewmodel/WorkspaceState`（导览、DOM、懒加载与 stored preference 不属于纯工作区数据）；
+    (d) 让 session 直接碰 DOM 或订阅 `WorkspaceState`（见第 3、5 条）；
+    (e) 由 main 注入「完整打开示例」动作、连示例资源都给 main 知道（示例选择是首访知识，应留在 session）；
+    (f) 单一通用 `dispatch(event)`（事件词汇更大、返回值不一致，调用端更难读）。
+
+**删除测试**：删掉 `OnboardingSession` → 样本身份、欢迎条规则、中断时机与在途纪律重新散回 `switchTab` / `closeTab` /
+`onLoaded` / `enterEmptyState` / 每个导入入口与启动尾部，只剩浏览器手测或真实冒烟能守；这正是本修订前的状态。
+
+11. **实现结果（2026-12-21）**：新增 `src/app/onboarding-session.ts`（275 行）的 `OnboardingSession` 与注入端口；
+    `main.ts` 删除 `sampleTabId` / `tour` / `dismissOnboarding` / `syncWelcomeStrip` / `loadSampleTab` /
+    `startOnboardingTour` 与旧 `onLoaded` 手写分支，改为装配端口 + 发语义信号。所有外部导入入口
+    （含 tab strip 的 `+`、空白落点拖放、空态粘贴 / 选文件）先发 `userImportStarted()`；
+    标签激活 / 关闭 / 替换 / 回空态分别发 `tabChanged` / `tabRemoved` / `tabReplaced`。
+    - **测试**：新增 `tests/unit/app/onboarding-session.test.ts`（node env，16 例：欢迎条、首次文档写入、
+      示例复用与上限、打开失败、身份清除、导览 host、单飞合并、用户导入 / 标签切换 / 关闭 / 替换 /
+      导览懒加载期间的迟到结果作废）；单测 **1592 → 1608**（71 套）。`npm run check` 全绿。
+    - **真实浏览器验证（一次性，不入仓库 smoke）**：headless Chrome 下快速连点 `#tourBtn` 只开 1 个
+      `sample-orders.json` 标签并进入第 1/5 步；`Esc` 退出后仍保留示例；导览激活时点示例标签 `×`
+      会中止导览并回空态；`onboardingDone` 已持久化；0 page 异常 / 0 console error。未新增 dev hook 探针。
+      既有 `npm run smoke` 与 `smoke:workspace` **64/64** 通过。
+    - **体积**：`page.js` **57.1 → 57.9KB gz（预算 58，未抬）**；`page.css` 11.6 / `worker.js` 66.3 不变；
+      `onboarding-tour` 3.3 / `sample-doc` 0.7KB gz 懒加载 chunk 不变；懒加载总计 156.0KB 与基线相同
+      （该数字在本次前已高于脚本打印的 146KB，不归因于本修订）。
+    - `main.ts` **3697 → 3688 行**；行数不是目标——本次收益是 owner、退出规则与竞态纪律进入可单测的 module。

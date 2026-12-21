@@ -455,6 +455,35 @@ export function suspectedTruncated(text: string): boolean;           // ≥16384
 
 **删除测试**：删掉 → 右键入口消失；或退回「SW 直连当天文档 / 页面读全局变量」的形态，token 生命周期与刷新去重只能靠真机手测。
 
+## 6.10 app · 新手首访会话（Onboarding Session）
+
+**位置**：`src/app/onboarding-session.ts`（纯 TS、零 DOM import）；领域名见 `CONTEXT.md`。ADR-0008 修订 2026-12-21；
+**已实现（2026-12-21）**。
+
+**interface 形状（语义）**：一组按领域命名的用户动作命令（开始导览、加载/重播示例、忽略欢迎条）＋ app 生命周期信号
+（用户开始了导入、标签切换/关闭、示例标签被替换、回到空态）＋ 注入端口（示例/导览懒加载、打开文档、切换面板/视图模式、
+焦点归还、设置查询/写入、欢迎条 presenter）。落地为 `OnboardingSession` 的领域语义方法 +
+`OnboardingSessionPorts` 注入端口；不暴露通用 `dispatch`。
+
+**不变式**
+- **一个 owner**：欢迎条显隐、`onboardingDone`、示例标签身份、复用/重播/8 标签上限、导览启动/停止/中断与示例 JSON
+  懒加载都只住这一个 module；`main.ts` 只装配 presenter、端口与入口信号。
+- **身份是首访会话的私有状态**：记住页面侧 tab id，不写 `WorkspaceState`/`TabState`、不持久化；改名/编辑不改变身份，
+  关闭或替换才清。示例仍以普通文档进入现有导入管线。
+- **不碰 DOM / Worker**：聚光灯 UI 是 `view/onboarding/onboarding-tour` 的 view adapter；欢迎条 DOM 由 main 的薄
+  presenter 写；session 不 import core、不订阅 `WorkspaceState`。
+- **在途纪律**：示例打开单飞（重复触发合并），中断/标签变化同时作废在途尝试，迟到结果不得认领标签或启动导览。
+- **行为与预算**：普通流程用户可见行为保持；导览 UI 与示例 JSON 继续动态 import，首帧 `page.js` 仍守 58KB gz，
+  不改 CSS；若超预算先停下单独决定。
+
+**测试面（已落地）**：`tests/unit/app/onboarding-session.test.ts`（node env；假 workspace/opener/presenter/tour factory）
+**16 例**覆盖欢迎条、首次文档写入、示例复用/上限/失败、身份清除、中断、`onboardingDone`、单飞与迟到结果
+（含导览懒加载期间）。现有 tour view 单测保留；本轮不新增正式浏览器 smoke / dev hook 探针
+（另做过一次性 headless Chrome 验证，见 ADR-0008 修订第 11 条）。
+
+**删除测试**：删掉 → 首访规则重新散回 `switchTab`、`closeTab`、`onLoaded`、`enterEmptyState`、各导入入口与启动尾部；
+在途与退出时序只剩真实冒烟或手测能守。
+
 ## 7. 删除测试汇总
 
 - **S1 Worker 边界**：删掉 → 复杂度平移到每个 view + Worker 生命周期，`core` 只能靠真浏览器测。
@@ -464,6 +493,8 @@ export function suspectedTruncated(text: string): boolean;           // ≥16384
 - **S5 持久化/编辑器**：删掉 → 存储与编辑器直接耦合进组件，降级路径不可测。
 - **app · 表达式工作区**：删掉 → 表达式会话规则散回 `main.ts`，两条进入路径各写一半，文档会话出现第二份副本。
 - **app · 选区导入**：删掉 → 右键入口消失；或退回「SW 直连文档 / 页面读全局变量」，一次性 token 与刷新去重只能靠真机手测。
+- **app · 新手首访会话**：删掉 → 欢迎条、样本身份、复用/上限与导览中断重新散回 `main.ts` 的多个转换与入口；
+  在途纪律无从单测。
 
 ## 8. 「逻辑不动调渲染」承诺边界
 
