@@ -612,3 +612,53 @@ esbuild 三入口（page/worker/sw）+ code splitting；vitest 单测覆盖 core
 **删除测试**：删掉 `AboutWhatsNewController` → pending 判定后的消费、未读态、modal 懒加载、按钮路由与
 改语言重画重新散回 `main.ts` 的 `aboutModal` / `aboutUnread` / `syncAboutBtnLabel` / `openAboutModal` 与
 启动 `.then` 分支；失败时序与并发加载只能靠真实浏览器重验。
+
+## 修订（2026-12-21）：发布说明的版本关系收成 Release catalog（候选 05）
+
+> 决策来源：2026-12-21 架构走查（候选 05）。**已实现（2026-12-21）**。
+> 重开 ADR-0033 §2.4 与 ADR-0026 的发布说明文件布局：保留「正文懒加载、不进首屏」约束，
+> 只收版本关系与类型方向；app / view → i18n 的主方向不变。
+
+1. **问题**：版本知识散在 5 处——`manifest.json`、`package.json`、build 注入的 `.brand__tag`、
+   `view/about/release-versions.ts` 的 `RELEASE_VERSIONS`、en / zh 两份 release 数组；
+   `readCurrentVersion` 在取不到版本时回退到过期的 `0.1.0`。同时 `i18n/messages/en/releases.ts` import type
+   自 `view/about/release-versions.ts`，是 i18n 对 view 的反向依赖；`about-modal.ts` 里还住着一份
+   `defaultLoadReleases` 的 locale 分支。回答「当前版本是谁、这个版本有没有更新说明、按 locale 去哪取」
+   需要读四处代码。
+2. **一个 module**：`src/view/about/release-catalog.ts` 的 `ReleaseCatalog`（工厂
+   `createReleaseCatalog(currentVersion, { loadReleases? })`）：`currentVersion` 由 main 装配时注入
+   （不读 DOM / manifest），`hasReleaseNotes(version)` 同步判断，`loadReleases(locale)` 按 locale
+   懒加载正文并按版本清单顺序拼成 `ReleaseEntry[]`；未知 locale 回落英文。零 DOM、无新的首屏文本。
+3. **公共词汇与唯一清单**：新增零依赖 `src/shared/release-notes.ts`：`RELEASE_VERSIONS`
+   （唯一版本清单）、`ReleaseVersion`、`ReleaseHighlight`、`ReleaseText`、`ReleaseEntry`。
+   en / zh 的 release 数据从「带 version 的数组」改成
+   `Record<ReleaseVersion, ReleaseText>`（`as const satisfies`）：locale 文件不再 import view，
+   只 import type 共享词汇（零运行时）；新增版本时只在 `RELEASE_VERSIONS` 加一项，两个 locale 缺 key
+   会编译失败。`ReleaseCatalog.loadReleases` 负责 key → `ReleaseEntry`（带 version、按清单排序）。
+4. **adapter / controller 接线**：`AboutModalOptions` 从 `{ version, loadReleases? }` 改成
+   `{ catalog }`，`about-modal.ts` 删除 `defaultLoadReleases`，版本标签与 locale 加载都来自 catalog；
+   `AboutWhatsNewOptions` 的 `version` / `hasReleaseNotes` 合并成 `catalog`，`loadModal` 不带版本参数；
+   main 只读一次当前版本、创建 catalog 并注入 modal / controller。`readCurrentVersion` 不再回退
+   `0.1.0`（取不到返回 `null`，main 立即抛装配错误）；`build.mjs` 在拷贝前断言
+   `package.json.version === manifest.version`，brand 仍由 manifest 注入，只是显示。
+5. **测试面（已落地）**：新增 `tests/unit/view/release-catalog.test.ts` **4 例**：装配注入的
+   currentVersion / 可用版本；默认 loader 的 en / zh 数据与版本顺序（未知 locale 回退英文）；
+   注入测试 loader；manifest / package 同版本 + page.html 仍留构建占位符。
+   `tests/unit/view/about-whats-new.test.ts` 的 release 一致性改为 Record key / 日期 / 条目数，并改
+   `readCurrentVersion` 的 null 断言；about-modal / controller 单测改用 catalog 注入。
+   单测 **1639 → 1643**（75 → 76 套）；`npm run check` 全绿（含 build 的版本一致性断言）。
+   一次性 headless Chrome（不入正式 smoke）**15 项**：版本标签来自注入版本、打开 About 前不加载
+   about-modal / releases chunk、切更新日志后才加载当前 locale 的 release chunk、zh / en 均按
+   `0.2.0, 0.1.0` 顺序且正文对应 locale；0 console error / 0 exception。候选 04 的 22 项验收复跑仍全过。
+6. **预算**：`page.js` 59,967 → **60,113 B gz（58.6 → 58.7KB；预算 59KB 未动，余约 0.3KB）**；
+   `page.css` 11.6 / `worker.js` 66.3 不变；about-modal chunk 2.5KB、两份 release 正文 chunk
+   （1.1 / 0.8KB gz）仍懒加载，`lazy chunks total` 157.2KB 不变。候选 03 记的「静态共享 chunk 不进入
+   page.js 预算」口径未变；本轮未增加 release 文本进首屏。
+7. **被否决**：只把 `release-versions.ts` 改名为 catalog、版本清单仍和 en / zh 数组三处手对；
+   让 i18n 数据继续 import view 的类型（反向依赖仍在）；让 catalog / main 自己读 DOM 或 manifest
+   决定当前版本（不可注入、又多一个来源）；把发布说明正文挪进 `page.js` / 首屏（破预算红线）；
+   在启动时先加载正文来判断有没有说明（把懒加载 chunk 提前拉进首屏）。
+
+**删除测试**：删掉 `ReleaseCatalog` + 共享版本清单 → 版本可用性、locale 懒加载、currentVersion 注入与
+发布说明数据又分成 `release-versions`、about-modal 的 default loader、main 的版本读取与 en / zh 三份列表；
+i18n 的类型方向重新指向 view，新增版本要四处对清单。

@@ -43,9 +43,14 @@ const options = {
 
 async function copyStatic() {
   await mkdir(DIST, { recursive: true });
-  // 版本号单一来源 = manifest.version：页面 brand 上的 `{{TJV_VERSION}}` 在拷贝时替换成 `v<version>`。
+  // 当前版本单一来源 = manifest.version：页面 brand 上的 `{{TJV_VERSION}}` 在拷贝时替换成
+  // `v<version>`；package.json 只做 npm 元数据，构建前断言同版本，避免第二条版本线悄悄漂移。
   // （2026-11-23：原本是手写的 `BETA` 标签，必然与 manifest 漂移；发布前换成真实版本号。）
   const { version } = JSON.parse(await readFile(path.join(SRC, 'app/manifest.json'), 'utf8'));
+  const { version: packageVersion } = JSON.parse(await readFile(path.join(ROOT, 'package.json'), 'utf8'));
+  if (packageVersion !== version) {
+    throw new Error(`version mismatch: package.json ${packageVersion} !== manifest.json ${version}`);
+  }
   for (const [from, to] of staticFiles) {
     const target = path.join(DIST, to);
     await mkdir(path.dirname(target), { recursive: true });

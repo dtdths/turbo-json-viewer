@@ -74,3 +74,23 @@ Turbo JSON Viewer 需要两个配套的产品信息面：
 - 启动、按钮点击、未读态、modal 懒加载（单飞、复用实例）与改语言重画统一由
   `src/app/about-whats-new.ts` 的 `AboutWhatsNewController` 持有；`main.ts` 只注入 i18n presenter
   与动态 import loader。测试面见 ADR-0008 候选 04 第 6 条。
+
+## 修订（2026-12-21）：发布说明版本关系收成 Release catalog
+
+> 决策来源：ADR-0008「修订（2026-12-21）：发布说明的版本关系收成 Release catalog（候选 05）」。
+> 重开 §2.4 的文件布局与类型方向；「发布说明正文与 about-modal 仍动态 import、不进首屏」的约束不变。
+
+- 唯一版本清单与共享类型移到零依赖的 `src/shared/release-notes.ts`：`RELEASE_VERSIONS` /
+  `ReleaseVersion` / `ReleaseHighlight` / `ReleaseText` / `ReleaseEntry`；en / zh-CN 的 release 数据
+  改为 `Record<ReleaseVersion, ReleaseText>`（`as const satisfies`），不再 import view 的类型。
+- `src/view/about/release-catalog.ts` 收口「版本是否可提示」与 locale 懒加载：
+  `createReleaseCatalog(currentVersion, { loadReleases? })` → `currentVersion` /
+  `hasReleaseNotes(version)` / `loadReleases(locale)`；正文继续动态 import en / zh release chunk，
+  未知 locale 回落英文。`about-modal.ts` 不再带 `defaultLoadReleases` 或 `version` 选项，改收 `{ catalog }`；
+  `AboutWhatsNewController` 通过 catalog 取当前版本 / 可用版本。
+- 当前版本在装配时注入：`readCurrentVersion` 取不到时返回 `null`（**删除过期的 `0.1.0` 回退**）；
+  main 在版本缺失时抛装配错误；`build.mjs` 断言 `package.json.version === manifest.version`；
+  brand 仍由 manifest 注入，只作为显示与 HTTP 冒烟的回退来源。
+- 新增版本只需在 `RELEASE_VERSIONS` 加一项并补齐两个 locale 的 Record key（缺 key 编译失败）；
+  `tests/unit/view/release-catalog.test.ts` 4 例 + 更新后的 about 测试守护。测试面与预算见
+  ADR-0008 候选 05 第 5、6 条。

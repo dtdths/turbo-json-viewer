@@ -103,3 +103,19 @@
 - 不做「源文本编码/JSON 内容」的语言处理——i18n 只覆盖界面文案，文档内容原样。
 - 不做每语言独立的快捷键/⌘ 符号（macOS `⌘` 保持现状，Windows 键位另议）。
 - 不做语言包的增量热更新（扩展更新才换词条）。
+
+## 修订（2026-12-21）：发布说明沿用语言分块，共享版本词汇移到 shared
+
+> 决策来源：ADR-0008「修订（2026-12-21）：发布说明的版本关系收成 Release catalog（候选 05）」。
+> 只改文件布局与类型方向；发布说明仍**不**进 `messages/<tag>/pack.ts`，仍按 locale 动态 import，
+> 首屏与语言包预算口径不变。
+
+- `src/shared/release-notes.ts`（零依赖）持有 `RELEASE_VERSIONS` / `ReleaseVersion` 与
+  `ReleaseHighlight` / `ReleaseText` / `ReleaseEntry` 类型；`src/view/about/release-catalog.ts`
+  用它们组合 locale 懒加载。
+- `src/i18n/messages/{en,zh-CN}/releases.ts` 保留**文案数据**，但改为
+  `Record<ReleaseVersion, ReleaseText>`（`as const satisfies`），只 `import type` 自 shared；
+  `version` 不再在每条数据里重复，en / zh 的条目顺序与完整性由 `RELEASE_VERSIONS` 和 Record 类型守。
+  不再存在 `view/about/release-versions.ts`，也不再有 i18n → view 的类型反向依赖。
+- `pack.ts` 与 release chunk 的分别不变：release 数据只在打开 `about-modal` 的更新日志时才加载；
+  `npm run size` 与一次性 headless Chrome 的资源列表都验证了这一点（候选 05 第 5、6 条）。

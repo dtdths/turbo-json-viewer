@@ -9,7 +9,7 @@
 
 只放 5 个，标准是「≥2 个真实 adapter，或一条不可绕过的进程/宿主边界」：线程（S1）、渲染宿主（S3）、样式宿主（S4）、存储/编辑器宿主（S5），外加行窗口来源（S2，真实 transport vs 脚本回放）。行模型、协议形状、状态机**不做可替换接口**——它们变一次要同时改三层，包成 seam 只是给复杂度改名。
 
-**依赖方向**：`app → view → viewmodel → protocol`，`core → protocol`，`i18n` 是叶子（自身只依赖 `protocol` 的零依赖常量/类型；`app` / `view` 依赖它的 `t()`），`shared` 零依赖被所有层引用；`view` 不 import `core`，`core` 不碰 DOM、**不 import `i18n`**（诊断只回结构化 code+params，见 ADR-0026 §4）；`shared` / `viewmodel` 同样**不 value-import i18n**（本地化展示 helper 放 `view/`，语言标签单一来源在 `protocol/versions`），由 `tests/unit/i18n/layering.test.ts` 守护。`app` 是唯一装配点。
+**依赖方向**：`app → view → viewmodel → protocol`，`core → protocol`，`i18n` 是叶子（自身只依赖 `protocol` 的零依赖常量/类型；release 数据另仅 `import type` 自 `shared/release-notes`，无运行时依赖；`app` / `view` 依赖它的 `t()`），`shared` 零依赖被所有层引用；`view` 不 import `core`，`core` 不碰 DOM、**不 import `i18n`**（诊断只回结构化 code+params，见 ADR-0026 §4）；`shared` / `viewmodel` 同样**不 value-import i18n**（本地化展示 helper 放 `view/`，语言标签单一来源在 `protocol/versions`），由 `tests/unit/i18n/layering.test.ts` 守护。`app` 是唯一装配点。
 
 | # | seam | interface | v1 adapter | 测试 adapter | 接口背后藏什么（depth） |
 |---|---|---|---|---|---|
@@ -654,6 +654,59 @@ modal / presenter）：启动打开成功后消费、选区导入红点与点击
 改语言重画重新散回 `main.ts` 的 `aboutModal` / `aboutUnread` / `syncAboutBtnLabel` / `openAboutModal`
 与启动分支；失败时序与并发加载只能靠真实浏览器重验。
 
+## 6.14 view · 发布说明目录（Release Catalog）
+
+**位置**：`src/view/about/release-catalog.ts`（零 DOM）；公共词汇 / 唯一版本清单在
+`src/shared/release-notes.ts`；双语正文仍在 `src/i18n/messages/{en,zh-CN}/releases.ts` 的懒加载 chunk。
+领域名见 `CONTEXT.md`；ADR-0008 修订 2026-12-21；**已实现（2026-12-21）**。
+
+```ts
+// src/shared/release-notes.ts —— 零依赖
+export const RELEASE_VERSIONS = ['0.2.0', '0.1.0'] as const;
+export type ReleaseVersion = (typeof RELEASE_VERSIONS)[number];
+export interface ReleaseText { date; summary; highlights }
+export interface ReleaseEntry extends ReleaseText { version: ReleaseVersion }
+
+// src/view/about/release-catalog.ts
+export interface ReleaseCatalog {
+  readonly currentVersion: string;                 // 装配时注入
+  hasReleaseNotes(version: string): version is ReleaseVersion;
+  loadReleases(locale: string): Promise<readonly ReleaseEntry[]>; // 动态 import + 按清单排序
+}
+export function createReleaseCatalog(currentVersion: string,
+  options?: { loadReleases?: (locale: string) => Promise<readonly ReleaseEntry[]> }): ReleaseCatalog;
+```
+
+**不变式**
+- **版本知识一处回答**：当前版本由 main 注入；`hasReleaseNotes` 只读唯一清单 `RELEASE_VERSIONS`；
+  `loadReleases(locale)` 动态 import 该 locale 的 release 数据（未知 locale 回退英文），按清单顺序
+  拼出带 `version` 的 `ReleaseEntry[]`。正文不进 `pack.ts` / 首屏，仍只在打开更新日志时加载。
+- **版本清单不再三份手对**：en / zh 的 release 文件是 `Record<ReleaseVersion, ReleaseText>`
+  （`as const satisfies`），不写 version 字段；只 `import type` 自 shared，无运行时依赖、也不再
+  import view。新增版本 = `RELEASE_VERSIONS` 加一项 + 两个 locale 补 key，缺 key 编译失败。
+- **当前版本**：`readCurrentVersion` 优先 `chrome.runtime.getManifest().version`，回落 build 注入的
+  `.brand__tag`；都没有返回 `null`（删除过期的 `0.1.0` 回退），main 在装配时缺版本即抛错。
+  `build.mjs` 断言 `package.json.version === manifest.version`；brand 只是 manifest 的显示值。
+- **adapter / controller**：`AboutModalOptions` 收 `{ catalog }`，不再有 `version` 或
+  `defaultLoadReleases`；`AboutWhatsNewController` 通过 `catalog` 取 `currentVersion` /
+  `hasReleaseNotes`，`loadModal` 不带版本参数。`ReleaseCatalog` 不读 DOM / manifest / chrome。
+- **预算**：`page.js` 59,967 → **60,113 B gz（58.6 → 58.7KB；预算 59 未动，余约 0.3KB）**；
+  `page.css` 11.6 / `worker.js` 66.3 不变；about-modal 2.5KB、release 正文 chunk 1.1 / 0.8KB 仍
+  懒加载，lazy total 157.2KB 不变。候选 03 记的「静态共享 chunk 不计入 page.js 预算」口径未变。
+
+**测试面（已落地）**：`tests/unit/view/release-catalog.test.ts` **4 例**：装配注入的 currentVersion /
+可用版本；默认 loader 的 en / zh 与版本顺序（未知 locale 回退英文）；注入测试 loader；manifest /
+package 同版本 + page.html 仍留构建占位符。`tests/unit/view/about-whats-new.test.ts` 改为 Record key
+一致性 + `readCurrentVersion` 的 null 断言；about-modal / controller 单测改注入 catalog。
+`npm run check` 76 套 / **1643 条**全绿；一次性 headless Chrome **15 项**全过（版本标签来自注入版本、
+打开 About 前不加载 about-modal / releases chunk、切更新日志后才拉当前 locale 的 release chunk、
+zh / en 均按 0.2.0, 0.1.0 顺序；0 console error / 0 exception，不入正式 smoke）；
+候选 04 的 22 项验收复跑仍全过。
+
+**删除测试**：删掉 `ReleaseCatalog` / 共享版本清单 → 版本可用性、currentVersion 注入、locale 懒加载
+与发布说明数据又分成 `release-versions`、about-modal 的 default loader、main 的版本读取与 en / zh
+三份列表；i18n 的类型方向重新指向 view，新增版本要四处对清单。
+
 ## 7. 删除测试汇总
 
 - **S1 Worker 边界**：删掉 → 复杂度平移到每个 view + Worker 生命周期，`core` 只能靠真浏览器测。
@@ -668,6 +721,7 @@ modal / presenter）：启动打开成功后消费、选区导入红点与点击
 - **app · 标签转换**：删掉 → 切 / 关 / 替换 / 回空态重新各手写一份清理与恢复清单，新能力要回头补四处 hook。
 - **view · 弹层生命周期**：删掉 → 两个居中 dialog 的 Esc / 遮罩 / 焦点 / inert 各自重写，叠层仲裁没有 owner。
 - **app · 关于 / 更新说明会话**：删掉 → 启动消费、未读、modal 懒加载、按钮路由与改语言重画重新散回 main。
+- **view · 发布说明目录**：删掉 → 版本清单 / locale 懒加载 / 当前版本注入 / i18n 类型方向重新散开。
 
 ## 8. 「逻辑不动调渲染」承诺边界
 

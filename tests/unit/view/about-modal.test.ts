@@ -7,8 +7,9 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { initI18n, setLocalePref, t } from '../../../src/i18n';
-import type { ReleaseEntry } from '../../../src/i18n/messages/en/releases';
+import type { ReleaseEntry } from '../../../src/shared/release-notes';
 import { createAboutModal, type AboutModalController } from '../../../src/view/about/about-modal';
+import { createReleaseCatalog } from '../../../src/view/about/release-catalog';
 import { installFakeDom, type FakeDomHandle, type FakeElement } from './fake-dom';
 
 const RELEASES: ReleaseEntry[] = [
@@ -63,12 +64,14 @@ function setup(): {
   opener.focus();
   const loaded: string[] = [];
   let closed = 0;
-  const modal = createAboutModal({
-    version: '0.2.0',
+  const catalog = createReleaseCatalog('0.2.0', {
     loadReleases: async (locale) => {
       loaded.push(locale);
       return RELEASES;
     },
+  });
+  const modal = createAboutModal({
+    catalog,
     onClose: () => {
       closed += 1;
     },

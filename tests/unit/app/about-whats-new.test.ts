@@ -10,6 +10,7 @@ import { AboutWhatsNewController } from '../../../src/app/about-whats-new';
 import type { ViewStateStore } from '../../../src/app/storage';
 import { WHATS_NEW_PENDING_KEY } from '../../../src/app/whats-new';
 import type { AboutModalController, AboutOpenOptions } from '../../../src/view/about/about-modal';
+import { createReleaseCatalog } from '../../../src/view/about/release-catalog';
 
 async function until(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -90,12 +91,11 @@ function makeHarness(
   let loadError: Error | null = null;
   const controller = new AboutWhatsNewController({
     store,
-    version,
-    hasReleaseNotes: (v) => v === version,
+    catalog: createReleaseCatalog(version),
     isIncoming: init.incoming ?? false,
     search: init.search ?? '',
-    loadModal: async (v) => {
-      loads.push(v);
+    loadModal: async () => {
+      loads.push(version);
       if (loadError) {
         const error = loadError;
         loadError = null;

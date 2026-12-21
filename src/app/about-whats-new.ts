@@ -7,15 +7,16 @@
  * `recordInstallEvent`。本模块零 DOM import，presenter 与 modal loader 由 main 注入。
  */
 import type { AboutModalController, AboutOpenOptions } from '../view/about/about-modal';
+import type { ReleaseCatalog } from '../view/about/release-catalog';
 import type { ViewStateStore } from './storage';
 import { clearPendingWhatsNew, decideStartupWhatsNew } from './whats-new';
 
-export type AboutModalLoader = (version: string) => Promise<AboutModalController>;
+export type AboutModalLoader = () => Promise<AboutModalController>;
 
 export interface AboutWhatsNewOptions {
   store: ViewStateStore;
-  version: string;
-  hasReleaseNotes: (version: string) => boolean;
+  /** 版本号 / 可用版本 / locale 加载的唯一来源；currentVersion 在装配时注入。 */
+  catalog: Pick<ReleaseCatalog, 'currentVersion' | 'hasReleaseNotes'>;
   /** 本次是否由网页右键选区导入（#incoming=）打开。 */
   isIncoming: boolean;
   /** location.search；只用于 `?whatsnew=1` 本地预览。 */
@@ -44,8 +45,8 @@ export class AboutWhatsNewController {
   async start(): Promise<void> {
     const decision = await decideStartupWhatsNew({
       store: this.opts.store,
-      currentVersion: this.opts.version,
-      hasReleaseNotes: this.opts.hasReleaseNotes,
+      currentVersion: this.opts.catalog.currentVersion,
+      hasReleaseNotes: this.opts.catalog.hasReleaseNotes,
       isIncoming: this.opts.isIncoming,
       search: this.opts.search,
     });
@@ -57,7 +58,10 @@ export class AboutWhatsNewController {
       this.setUnread(true);
       return;
     }
-    const opened = await this.open({ tab: 'changelog', highlightVersion: this.opts.version });
+    const opened = await this.open({
+      tab: 'changelog',
+      highlightVersion: this.opts.catalog.currentVersion,
+    });
     if (!opened) {
       if (decision.consumePending) this.setUnread(true);
       return;
@@ -71,7 +75,10 @@ export class AboutWhatsNewController {
    */
   async openFromButton(): Promise<void> {
     if (this.unread) {
-      const opened = await this.open({ tab: 'changelog', highlightVersion: this.opts.version });
+      const opened = await this.open({
+        tab: 'changelog',
+        highlightVersion: this.opts.catalog.currentVersion,
+      });
       if (!opened) return;
       this.setUnread(false);
       await clearPendingWhatsNew(this.opts.store);
@@ -113,7 +120,7 @@ export class AboutWhatsNewController {
     if (this.modal) return this.modal;
     if (!this.modalPromise) {
       this.modalPromise = this.opts
-        .loadModal(this.opts.version)
+        .loadModal()
         .then((modal) => {
           this.modal = modal;
           return modal;

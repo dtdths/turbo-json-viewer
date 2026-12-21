@@ -1,13 +1,14 @@
 /**
  * i18n/messages/zh-CN/releases — 版本更新说明（简体中文，懒加载，ADR-0033 §2.4）。
  *
- * 与 `src/i18n/messages/en/releases.ts` 保持版本号与条目数一一对应（由单测守护）。
+ *   与 `src/i18n/messages/en/releases.ts` 的 `ReleaseText` 按版本一一对应；
+  新增版本时在 `src/shared/release-notes.ts` 的 RELEASE_VERSIONS 与 en / zh-CN 两个对象里补同名 key
+  （Record 类型会强制补齐）。
  */
-import type { ReleaseEntry } from '../en/releases';
+import type { ReleaseText, ReleaseVersion } from '../../../shared/release-notes';
 
-export const releases: readonly ReleaseEntry[] = [
-  {
-    version: '0.2.0',
+export const releases = {
+  '0.2.0': {
     date: '2026-12-14',
     summary: '新增聚光灯新手导览、关于与问题反馈弹窗，以及版本升级自动更新说明。',
     highlights: [
@@ -21,8 +22,7 @@ export const releases: readonly ReleaseEntry[] = [
       },
     ],
   },
-  {
-    version: '0.1.0',
+  '0.1.0': {
     date: '2026-12-14',
     summary: 'Turbo JSON Viewer 首个版本发布——专为超大本地 JSON 打造的极速工作台。',
     highlights: [
@@ -48,4 +48,4 @@ export const releases: readonly ReleaseEntry[] = [
       },
     ],
   },
-];
+} as const satisfies Readonly<Record<ReleaseVersion, ReleaseText>>;

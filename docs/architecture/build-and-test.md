@@ -76,7 +76,7 @@ turbo-json-viewer/
 | `protocol` | 无（零依赖） | 任何层 |
 | `core` | `protocol`、`shared` | DOM/window、`view`、`viewmodel`、`app` |
 | `shared` | 无（零依赖） | 任何层（**含 i18n**——需要本地化的 helper 放 view） |
-| `i18n` | `protocol`（零依赖常量/类型） | `view`/`viewmodel`/`core`/`shared`/`app`（叶子） |
+| `i18n` | `protocol`（零依赖常量/类型）、`shared/release-notes`（仅 type） | `view`/`viewmodel`/`core`/`shared`（运行时 value import）/`app`（叶子） |
 
 `prototype/` 保留作真机基线与视觉定稿，但**不进入 `dist/`、不发布**；构建只读 `src/`。
 

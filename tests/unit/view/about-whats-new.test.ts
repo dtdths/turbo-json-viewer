@@ -11,7 +11,7 @@ import {
 } from '../../../src/app/whats-new';
 import type { ViewStateStore } from '../../../src/app/storage';
 import { DEFAULT_ABOUT_CONFIG, hasSponsorContent } from '../../../src/view/about/about-config';
-import { RELEASE_VERSIONS, hasReleaseNotes } from '../../../src/view/about/release-versions';
+import { RELEASE_VERSIONS, hasReleaseNotes } from '../../../src/view/about/release-catalog';
 import { releases as enReleases } from '../../../src/i18n/messages/en/releases';
 import { releases as zhReleases } from '../../../src/i18n/messages/zh-CN/releases';
 
@@ -46,13 +46,13 @@ function makeMemoryStore(initial: Record<string, unknown> = {}): {
 }
 
 describe('发布说明双语一致性', () => {
-  it('RELEASE_VERSIONS 与 en / zh-CN 发布说明版本号、日期、条目数一致', () => {
-    expect(enReleases.map((r) => r.version)).toEqual([...RELEASE_VERSIONS]);
-    expect(zhReleases.map((r) => r.version)).toEqual([...RELEASE_VERSIONS]);
+  it('RELEASE_VERSIONS 与 en / zh-CN 的 Record key、日期、条目数一致', () => {
+    expect(Object.keys(enReleases)).toEqual([...RELEASE_VERSIONS]);
+    expect(Object.keys(zhReleases)).toEqual([...RELEASE_VERSIONS]);
 
-    for (let i = 0; i < enReleases.length; i++) {
-      const en = enReleases[i];
-      const zh = zhReleases[i];
+    for (const version of RELEASE_VERSIONS) {
+      const en = enReleases[version];
+      const zh = zhReleases[version];
       expect(zh.date).toBe(en.date);
       expect(en.summary.length).toBeGreaterThan(0);
       expect(zh.summary.length).toBeGreaterThan(0);
@@ -190,9 +190,10 @@ describe('关于配置与赞助预留位', () => {
     ).toBe(true);
   });
 
-  it('readCurrentVersion 从 brand__tag 提取版本号并忽略未替换占位符', () => {
+  it('readCurrentVersion 从 brand__tag 提取版本号；未替换占位符 / 缺失时返回 null（无过期回退）', () => {
     expect(readCurrentVersion('v0.2.0')).toBe('0.2.0');
     expect(readCurrentVersion('0.3.1')).toBe('0.3.1');
-    expect(readCurrentVersion('{{TJV_VERSION}}')).toBe('0.1.0');
+    expect(readCurrentVersion('{{TJV_VERSION}}')).toBeNull();
+    expect(readCurrentVersion(null)).toBeNull();
   });
 });

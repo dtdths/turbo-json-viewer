@@ -8,13 +8,14 @@
  * - 切换语言时调用 `relabel()` 实时刷新文案与发布说明。
  */
 import { currentLocale, t } from '../../i18n';
-import type { ReleaseEntry } from '../../i18n/messages/en/releases';
+import type { ReleaseEntry } from '../../shared/release-notes';
 import {
   DEFAULT_ABOUT_CONFIG,
   hasSponsorContent,
   type AboutConfig,
 } from './about-config';
 import { createOverlay } from '../overlay';
+import type { ReleaseCatalog } from './release-catalog';
 
 export type AboutTab = 'about' | 'changelog';
 
@@ -25,10 +26,9 @@ export interface AboutOpenOptions {
 }
 
 export interface AboutModalOptions {
-  version: string;
+  /** 当前版本 + 按 locale 懒加载发布说明的唯一来源（装配时注入 currentVersion）。 */
+  catalog: ReleaseCatalog;
   config?: AboutConfig;
-  /** 可注入测试用的发布说明加载器；缺省按当前语言懒加载 */
-  loadReleases?: (locale: string) => Promise<readonly ReleaseEntry[]>;
   onClose?: () => void;
 }
 
@@ -88,15 +88,6 @@ function closeIcon(): SVGSVGElement {
   ]);
 }
 
-async function defaultLoadReleases(locale: string): Promise<readonly ReleaseEntry[]> {
-  if (locale === 'zh-CN') {
-    const mod = await import('../../i18n/messages/zh-CN/releases');
-    return mod.releases;
-  }
-  const mod = await import('../../i18n/messages/en/releases');
-  return mod.releases;
-}
-
 function externalAnchor(label: string, href: string, extraClass = ''): HTMLAnchorElement {
   const a = document.createElement('a');
   a.className = extraClass ? `about-link ${extraClass}` : 'about-link';
@@ -111,7 +102,7 @@ function externalAnchor(label: string, href: string, extraClass = ''): HTMLAncho
 
 export function createAboutModal(opts: AboutModalOptions): AboutModalController {
   const config = opts.config ?? DEFAULT_ABOUT_CONFIG;
-  const loadReleases = opts.loadReleases ?? defaultLoadReleases;
+  const { currentVersion: version, loadReleases } = opts.catalog;
 
   let opened = false;
   let activeTab: AboutTab = 'about';
@@ -144,7 +135,7 @@ export function createAboutModal(opts: AboutModalOptions): AboutModalController 
 
   const versionTag = document.createElement('span');
   versionTag.className = 'modal__kind about-modal__ver';
-  versionTag.textContent = `v${opts.version}`;
+  versionTag.textContent = `v${version}`;
 
   const tabs = document.createElement('div');
   tabs.className = 'segmented about-modal__tabs';

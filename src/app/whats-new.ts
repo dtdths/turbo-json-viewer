@@ -91,8 +91,11 @@ export async function clearPendingWhatsNew(store: ViewStateStore): Promise<void>
   }
 }
 
-/** 读取当前扩展版本号：优先 chrome.runtime.getManifest()，回落 page.html 注入的 .brand__tag。 */
-export function readCurrentVersion(brandTagText?: string | null): string {
+/**
+ * 读取当前扩展版本号：优先 chrome.runtime.getManifest()，回落 build 注入的 `.brand__tag`。
+ * 两者都没有时返回 null（**不再**回退到过期的 0.1.0）；由装配处决定如何处理。
+ */
+export function readCurrentVersion(brandTagText?: string | null): string | null {
   const chromeApi = (
     globalThis as unknown as {
       chrome?: { runtime?: { getManifest?: () => { version?: string } } };
@@ -102,5 +105,5 @@ export function readCurrentVersion(brandTagText?: string | null): string {
   if (manifestVersion) return manifestVersion;
   const raw = (brandTagText ?? '').trim().replace(/^v/i, '');
   if (raw && raw !== '{{TJV_VERSION}}') return raw;
-  return '0.1.0';
+  return null;
 }

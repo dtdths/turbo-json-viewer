@@ -32,12 +32,12 @@
 │             导入·修复·保真 / 搜索 / 表达式 / 编辑历史 / trail / 复制    │
 └──────────────────────────────────────────────────────────────────────┘
                      ↑ shared（path、json-lex、断言；纯函数，零依赖）
-                     ↑ i18n（词条层：叶子，只依赖 protocol 的零依赖常量/类型；被 view/app 消费）
+                     ↑ i18n（词条层：叶子，只依赖 protocol 的零依赖常量/类型；release 数据另仅 import type 自 shared/release-notes；被 view/app 消费）
 ```
 
 | 规则 | 内容 |
 |---|---|
-| 依赖只向下 | `app → view → viewmodel → protocol ← core`；`core` 只依赖 `protocol`/`shared`；`i18n` 是叶子（只依赖 `protocol`），只被 `view`/`app` 消费；`shared`/`viewmodel`/`core` **不 value-import i18n**（单测守护） |
+| 依赖只向下 | `app → view → viewmodel → protocol ← core`；`core` 只依赖 `protocol`/`shared`；`i18n` 是叶子（只依赖 `protocol`；release 数据仅 import type 自 `shared/release-notes`，无运行时依赖），只被 `view`/`app` 消费；`shared`/`viewmodel`/`core` **不 value-import i18n**（单测守护） |
 | view 不碰 core | 视图不知道 Worker 存在，只认 `RowWindowSource` 的 `WindowSnapshot` |
 | core 不碰 DOM | Worker 内没有 `document`/`window`；所有渲染数据都是可结构化克隆的普通对象 |
 | protocol 零依赖 | 只放类型与常量，任何一层 import 它都安全 |
@@ -55,6 +55,7 @@
 | `errors` | 错误码：`STALE_ROW`/`STALE_ROOT`/`STALE_DOC`/`TOO_LARGE`/`TOO_MANY_ROWS`/`PARSE`/`TIMEOUT`/`WORKER_CRASH`/`CANCELLED` | 判别联合的 error variant |
 | `shared/json-lex` | 零依赖单趟 JSON lexer 原语（`lexToken`/`skipWs`/`lexLine`）；core 的 pretty 行走器与 view 的行高亮共用 | `lexLine(line): Run[]`（0.2µs/行） |
 | `shared/highlight` | 搜索命中**区间**计算（纯函数、无 DOM）：大小写不敏感、下标基于原串（ASCII 快路径 / 非 ASCII 走 `giu` 正则避免 `İ` 折叠长度漂移）；DOM 写入在 `view/highlight` | `hitRanges(text, term): HitRange[]` |
+| `shared/release-notes` | 发布说明零依赖公共词汇（候选 05 / ADR-0008 修订 2026-12-21）：唯一版本清单 `RELEASE_VERSIONS` / `ReleaseVersion`、`ReleaseHighlight`、`ReleaseText`、`ReleaseEntry`；en / zh release 数据用 `Record<ReleaseVersion, ReleaseText>` 全覆盖 | `RELEASE_VERSIONS` / 类型；运行时策略在 `view/about/release-catalog` |
 
 ### 3.2 core（Worker 内，框架无关、纯 TS 可单测）
 
@@ -111,6 +112,7 @@
 | `JsonMapView` | Canvas 层级塔（DPR/主题适配、文本兜底） | `draw(trail)` |
 | `ExprDrawer` / `SubtreeEditor` | CM6 宿主（经 `CodeEditor` 适配器） | `open/close/apply` |
 | `overlay` | **弹层生命周期（Overlay Lifecycle）的唯一 chrome owner**（候选 03 / ADR-0008 修订 2026-12-21，**已实现**）：同一 document 单栈、Esc / 遮罩只关栈顶、焦点陷阱与归还、背景 `inert`、`aria-modal`；About modal 与 SubtreeEditor 共用，内容 / 懒加载 / 提交规则留在 adapter，ImportLayer / Tour 不在栈内；8 条单测覆盖 `open/close/isOpen/isTop` 与 `hasOpenOverlay` | `createOverlay({ root, backdrop, initialFocus, onDismiss })` / `hasOpenOverlay()` |
+| `release-catalog` | **发布说明目录（Release Catalog）**（候选 05 / ADR-0008 修订 2026-12-21，**已实现**）：注入 `currentVersion`、版本可用性、按 locale 懒加载并排序发布说明；版本清单 / 共享类型在 `shared/release-notes`，en / zh 数据为 `Record<ReleaseVersion, ReleaseText>`；零 DOM，正文仍懒加载；4 条单测 | `createReleaseCatalog(currentVersion)` → `currentVersion/hasReleaseNotes/loadReleases(locale)` |
 | `EmptyState` / `RepairBanner` | 空态、修复提示 | 静态 + 关闭意图 |
 | `NoticeBar` | 常驻提示条公共行为（体积提示 / 保真提示共用）：显隐 + 文案 + 动作按钮 + 关闭 | `show(text)/hide()/setActionVisible()/onAction()` |
 | `expression-copy`（view）| 表达式面板/结果条的中文/英文文案单一来源（错误码模板、状态行、示例）；#45 从 `shared` 迁来（shared 不 import i18n） | `EXPR_COPY`（getter）/ `exprErrorText(error)` |

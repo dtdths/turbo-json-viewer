@@ -1,27 +1,13 @@
 /**
  * i18n/messages/en/releases — 版本更新说明（英文，懒加载，ADR-0033 §2.4）。
  *
- * 每次发新版若需弹窗提示，在数组顶部新增一条，并同步更新：
- *   1. `src/view/about/release-versions.ts`
- *   2. `src/i18n/messages/zh-CN/releases.ts`
+ *   每次发新版若需弹窗提示，在 `src/shared/release-notes.ts` 的 RELEASE_VERSIONS 顶部加一项，
+  并在 en / zh-CN 两个 `releases` 对象里补同名 key（Record 类型会强制补齐）。
  */
-import type { ReleaseVersion } from '../../../view/about/release-versions';
+import type { ReleaseText, ReleaseVersion } from '../../../shared/release-notes';
 
-export interface ReleaseHighlight {
-  readonly title: string;
-  readonly detail: string;
-}
-
-export interface ReleaseEntry {
-  readonly version: ReleaseVersion;
-  readonly date: string;
-  readonly summary: string;
-  readonly highlights: readonly ReleaseHighlight[];
-}
-
-export const releases: readonly ReleaseEntry[] = [
-  {
-    version: '0.2.0',
+export const releases = {
+  '0.2.0': {
     date: '2026-12-14',
     summary: 'Added interactive onboarding tour, About dialog with feedback links, and automatic release notes.',
     highlights: [
@@ -35,8 +21,7 @@ export const releases: readonly ReleaseEntry[] = [
       },
     ],
   },
-  {
-    version: '0.1.0',
+  '0.1.0': {
     date: '2026-12-14',
     summary: 'Initial release of Turbo JSON Viewer — built for huge local JSON files.',
     highlights: [
@@ -62,4 +47,4 @@ export const releases: readonly ReleaseEntry[] = [
       },
     ],
   },
-];
+} as const satisfies Readonly<Record<ReleaseVersion, ReleaseText>>;

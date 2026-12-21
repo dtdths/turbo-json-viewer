@@ -47,7 +47,7 @@ import { TabTransition, type TabEnterContext } from './tab-transition';
 import { incomingTokenFromHash, suspectedTruncated, takeIncoming } from './incoming-selection';
 import { incomingErrorText } from '../view/incoming-copy';
 import type { IncomingStore } from '../shared/incoming';
-import { hasReleaseNotes } from '../view/about/release-versions';
+import { createReleaseCatalog } from '../view/about/release-catalog';
 import { readCurrentVersion } from './whats-new';
 import { AboutWhatsNewController } from './about-whats-new';
 import { LARGE_DOC_WARN_BYTES } from '../protocol/versions';
@@ -3604,16 +3604,17 @@ onboarding.start({ incoming: hasIncomingOnBoot });
 /* ---------------- 关于与版本更新说明（ADR-0033；候选 04 / ADR-0008 修订） ---------------- */
 const aboutBtn = document.getElementById('aboutBtn') as HTMLButtonElement;
 const appVersion = readCurrentVersion(document.querySelector('.brand__tag')?.textContent);
+if (!appVersion) throw new Error('Turbo JSON Viewer: current version is unavailable');
+const releaseCatalog = createReleaseCatalog(appVersion);
 
 const about = new AboutWhatsNewController({
   store: viewStateStore,
-  version: appVersion,
-  hasReleaseNotes,
+  catalog: releaseCatalog,
   isIncoming: hasIncomingOnBoot,
   search: location.search,
-  loadModal: async (version) => {
+  loadModal: async () => {
     const { createAboutModal } = await import('../view/about/about-modal');
-    return createAboutModal({ version });
+    return createAboutModal({ catalog: releaseCatalog });
   },
   presentUnread: (unread) => {
     const label = t(unread ? 'app.about.btnUnread' : 'app.about.btn');
