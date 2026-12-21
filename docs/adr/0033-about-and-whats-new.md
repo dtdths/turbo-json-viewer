@@ -56,3 +56,21 @@ Turbo JSON Viewer 需要两个配套的产品信息面：
 - `SponsorConfig` 为空时不渲染赞助区块；注入非空配置时可正常渲染赞助链接与本地二维码卡片。
 - `sw.ts` 在 `onInstalled(reason === 'update')` 写入待展示标记，页面在正常启动且版本有发布说明时自动弹出「更新日志」并清除标记；`#incoming=` 启动时不弹窗而显示未读红点；`?whatsnew=1` 可随时预览。
 - `npm run check`（typecheck + vitest + build）全绿，`page.js` 与 `page.css` 符合体积与视觉契约。
+
+## 修订（2026-12-21）：生命周期收成 AboutWhatsNewController；pending 打开成功后才消费
+
+> 决策来源：ADR-0008「修订（2026-12-21）：关于 / 更新说明的生命周期收成一个 app controller（候选 04）」。
+> 本修订只改 owner 与消费时机；§2.2 的 `?whatsnew=1` > 匹配 pending > 选区导入红点的优先级、
+> SW 写入与「只持久化视图态」（ADR-0011）都不变。
+
+- 启动判定改为只读的 `decideStartupWhatsNew`（`whats-new.ts`）：只返回
+  `open + consumePending` / `dot` / `none + clearPending`，不写 store；SW 的 `recordInstallEvent`
+  与 `clearPendingWhatsNew` 保持原样。
+- 正常启动匹配到 pending 且该版本有发布说明：先打开更新日志（高亮当前版本），**打开成功之后**才清除
+  pending（不再「立即清除」）。modal 或发布说明加载失败时保留 pending，并点亮活动栏 `i` 的未读红点，
+  点击可重试；未读点击打开失败也保留未读 / pending，成功后才清。
+- 选区导入启动仍是 dot 且保留 pending，用户点击 `i` 后才打开更新日志并消费；
+  `?whatsnew=1` 仍直接打开且**不消费**真实 pending。热修 / 版本不匹配的 pending 仍静默清除。
+- 启动、按钮点击、未读态、modal 懒加载（单飞、复用实例）与改语言重画统一由
+  `src/app/about-whats-new.ts` 的 `AboutWhatsNewController` 持有；`main.ts` 只注入 i18n presenter
+  与动态 import loader。测试面见 ADR-0008 候选 04 第 6 条。

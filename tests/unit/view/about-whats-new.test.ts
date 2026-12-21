@@ -4,9 +4,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   WHATS_NEW_PENDING_KEY,
+  decideStartupWhatsNew,
   readCurrentVersion,
   recordInstallEvent,
-  resolveStartupWhatsNew,
   type WhatsNewLocalStorage,
 } from '../../../src/app/whats-new';
 import type { ViewStateStore } from '../../../src/app/storage';
@@ -94,64 +94,77 @@ describe('SW onInstalled 升级标记（recordInstallEvent）', () => {
   });
 });
 
-describe('启动期更新说明判定（resolveStartupWhatsNew）', () => {
+describe('启动期更新说明判定（decideStartupWhatsNew：只判定、不消费）', () => {
   it('无待读标记且无调试参数 → none', async () => {
     const { store } = makeMemoryStore();
-    const action = await resolveStartupWhatsNew({
+    const action = await decideStartupWhatsNew({
       store,
       currentVersion: '0.1.0',
       hasReleaseNotes,
       isIncoming: false,
     });
-    expect(action).toBe('none');
+    expect(action).toEqual({ action: 'none', clearPending: false });
   });
 
-  it('URL 带 ?whatsnew=1 调试参数 → 直接 open', async () => {
-    const { store } = makeMemoryStore();
-    const action = await resolveStartupWhatsNew({
+  it('URL 带 ?whatsnew=1 调试参数 → 直接 open，且不动待读标记', async () => {
+    const { store, bag } = makeMemoryStore({ [WHATS_NEW_PENDING_KEY]: '0.1.0' });
+    const action = await decideStartupWhatsNew({
       store,
       currentVersion: '0.1.0',
       hasReleaseNotes,
       isIncoming: false,
       search: '?whatsnew=1',
     });
-    expect(action).toBe('open');
+    expect(action).toEqual({ action: 'open', consumePending: false });
+    expect(bag.get(WHATS_NEW_PENDING_KEY)).toBe('0.1.0');
   });
 
-  it('升级后正常打开且该版本有发布说明 → open 并清除标记', async () => {
+  it('升级后正常打开且该版本有发布说明 → open 等 controller 消费标记（本函数不写）', async () => {
     const { store, bag } = makeMemoryStore({ [WHATS_NEW_PENDING_KEY]: '0.1.0' });
-    const action = await resolveStartupWhatsNew({
+    const action = await decideStartupWhatsNew({
       store,
       currentVersion: '0.1.0',
       hasReleaseNotes,
       isIncoming: false,
     });
-    expect(action).toBe('open');
-    expect(bag.has(WHATS_NEW_PENDING_KEY)).toBe(false);
+    expect(action).toEqual({ action: 'open', consumePending: true });
+    expect(bag.get(WHATS_NEW_PENDING_KEY)).toBe('0.1.0');
   });
 
   it('升级后经选区右键导入打开（#incoming=）→ dot 且保留标记留待下次消费', async () => {
     const { store, bag } = makeMemoryStore({ [WHATS_NEW_PENDING_KEY]: '0.1.0' });
-    const action = await resolveStartupWhatsNew({
+    const action = await decideStartupWhatsNew({
       store,
       currentVersion: '0.1.0',
       hasReleaseNotes,
       isIncoming: true,
     });
-    expect(action).toBe('dot');
+    expect(action).toEqual({ action: 'dot' });
     expect(bag.get(WHATS_NEW_PENDING_KEY)).toBe('0.1.0');
   });
 
-  it('纯热修版本无发布说明条目 → none 且静默清除标记', async () => {
+  it('纯热修版本无发布说明条目 → none 且交 controller 静默清除标记', async () => {
     const { store, bag } = makeMemoryStore({ [WHATS_NEW_PENDING_KEY]: '0.1.2' });
-    const action = await resolveStartupWhatsNew({
+    const action = await decideStartupWhatsNew({
       store,
       currentVersion: '0.1.2',
       hasReleaseNotes,
       isIncoming: false,
     });
-    expect(action).toBe('none');
-    expect(bag.has(WHATS_NEW_PENDING_KEY)).toBe(false);
+    expect(action).toEqual({ action: 'none', clearPending: true });
+    expect(bag.get(WHATS_NEW_PENDING_KEY)).toBe('0.1.2');
+  });
+
+  it('版本不匹配的旧标记 → none 且交 controller 静默清除，不弹旧版本说明', async () => {
+    const { store, bag } = makeMemoryStore({ [WHATS_NEW_PENDING_KEY]: '0.1.2' });
+    const action = await decideStartupWhatsNew({
+      store,
+      currentVersion: '0.1.0',
+      hasReleaseNotes,
+      isIncoming: false,
+    });
+    expect(action).toEqual({ action: 'none', clearPending: true });
+    expect(bag.get(WHATS_NEW_PENDING_KEY)).toBe('0.1.2');
   });
 });
 

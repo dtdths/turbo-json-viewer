@@ -35,7 +35,10 @@ export async function recordInstallEvent(
   }
 }
 
-export type StartupWhatsNewAction = 'open' | 'dot' | 'none';
+export type StartupWhatsNewDecision =
+  | { action: 'open'; consumePending: boolean }
+  | { action: 'dot' }
+  | { action: 'none'; clearPending: boolean };
 
 export interface ResolveWhatsNewOptions {
   store: ViewStateStore;
@@ -47,34 +50,37 @@ export interface ResolveWhatsNewOptions {
   search?: string;
 }
 
-/** 启动时判定是否弹出「更新说明」、显示活动栏小红点，或静默跳过。 */
-export async function resolveStartupWhatsNew(
+/**
+ * 启动时判定是否弹出「更新说明」、显示活动栏小红点，或静默跳过。
+ *
+ * **只读、不消费**：把「要不要清 pending」与「这次 open 是否来自 pending」交给
+ * `AboutWhatsNewController` 执行——只有 modal 真打开成功之后才清标记（失败可重试）。
+ */
+export async function decideStartupWhatsNew(
   opts: ResolveWhatsNewOptions,
-): Promise<StartupWhatsNewAction> {
+): Promise<StartupWhatsNewDecision> {
   if (opts.search) {
     const params = new URLSearchParams(opts.search);
-    if (params.get('whatsnew') === '1') return 'open';
+    if (params.get('whatsnew') === '1') return { action: 'open', consumePending: false };
   }
 
   let pending: string | undefined;
   try {
     pending = await opts.store.get<string>(WHATS_NEW_PENDING_KEY);
   } catch {
-    return 'none';
+    return { action: 'none', clearPending: false };
   }
-  if (!pending) return 'none';
+  if (!pending) return { action: 'none', clearPending: false };
 
   // 版本不匹配或纯热修（无发布说明条目）→ 静默清理，不打扰用户
   if (pending !== opts.currentVersion || !opts.hasReleaseNotes(opts.currentVersion)) {
-    await clearPendingWhatsNew(opts.store);
-    return 'none';
+    return { action: 'none', clearPending: true };
   }
 
   // 选区导入不抢焦点：保留待读标记，先在活动栏 i 图标亮小红点
-  if (opts.isIncoming) return 'dot';
+  if (opts.isIncoming) return { action: 'dot' };
 
-  await clearPendingWhatsNew(opts.store);
-  return 'open';
+  return { action: 'open', consumePending: true };
 }
 
 export async function clearPendingWhatsNew(store: ViewStateStore): Promise<void> {

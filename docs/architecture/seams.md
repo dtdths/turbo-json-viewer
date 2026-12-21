@@ -592,6 +592,68 @@ export function hasOpenOverlay(doc?: Document): boolean;       // 主窗口快�
 **删除测试**：删掉 `view/overlay` → 两个 dialog 重新各写 Esc / 遮罩 / 焦点归还 / 焦点陷阱 / 背景 inert；
 叠层时的栈顺序与主窗口快捷键守卫又散回各弹窗和 `main.ts`，焦点只能靠真实冒烟守。
 
+## 6.13 app · 关于 / 更新说明会话（About / What's New Session）
+
+**位置**：`src/app/about-whats-new.ts`（`AboutWhatsNewController`，零 DOM import）；纯只读判定与
+SW 写入仍在 `src/app/whats-new.ts`。领域名见 `CONTEXT.md`；ADR-0008 修订 2026-12-21；
+**已实现（2026-12-21）**。
+
+```ts
+// src/app/about-whats-new.ts
+export interface AboutWhatsNewOptions {
+  store: ViewStateStore;              // 只用于 pending 的读 / 清
+  version: string;                    // 装配时注入当前版本
+  hasReleaseNotes(version: string): boolean;
+  isIncoming: boolean;                // 本次由 #incoming= 打开
+  search?: string;                    // ?whatsnew=1 预览
+  loadModal(version: string): Promise<AboutModalController>; // 懒加载 view adapter（单飞）
+  presentUnread(unread: boolean): void;                       // i 按钮文案 / 圆点
+}
+export class AboutWhatsNewController {
+  constructor(options: AboutWhatsNewOptions);
+  start(): Promise<void>;             // 启动判定 + 打开 / 点亮 / 静默
+  openFromButton(): Promise<void>;    // 未读 → 更新日志；否则 → 关于
+  refreshLocale(): void;              // 重画按钮；已打开 modal 才 relabel
+  isUnread(): boolean;
+}
+// src/app/whats-new.ts —— 只读判定，不写 store
+export type StartupWhatsNewDecision =
+  | { action: 'open'; consumePending: boolean }
+  | { action: 'dot' }
+  | { action: 'none'; clearPending: boolean };
+export function decideStartupWhatsNew(opts: ResolveWhatsNewOptions): Promise<StartupWhatsNewDecision>;
+```
+
+**不变式**
+- **唯一生命周期 owner**：pending 判定后的消费、未读态、modal 实例与懒加载、按钮路由与改语言重画都在
+  `AboutWhatsNewController`；`main.ts` 只装配 presenter（i18n 文案 + `is-unread` class）与动态 import
+  loader。`whats-new.ts` 只留只读判定 `decideStartupWhatsNew` 与 SW 写入 `recordInstallEvent` /
+  `clearPendingWhatsNew`。
+- **优先级不变**：`?whatsnew=1` > 匹配当前版本且有发布说明的 pending > 选区导入红点；debug 预览
+  **不消费**真实 pending，`#incoming=` 的 dot **保留** pending 等点击 / 下次启动；热修 / 版本不匹配的
+  pending 静默清除。
+- **成功后才消费**：先 `loadModal` → `modal.open`，成功后才清 pending；自动打开失败保留 pending 并点亮
+  未读红点（点击可重试）；未读点击打开失败保留未读 / pending。loader 并发单飞、失败清在途 promise
+  可重试；成功复用同一 modal 实例。
+- **按钮与重画**：未读 → 更新日志 + 高亮当前版本，成功清未读 / pending；否则关于页。
+  `refreshLocale` 总是重画按钮文案（未读态不丢），只在 modal 已打开时 `relabel`。
+- **预算**：`page.js` 59,699 → **59,967 B gz（58.3 → 58.6KB，预算 59 未动，余约 0.4KB）**；
+  `page.css` 11.6 / `worker.js` 66.3 / about-modal chunk 2.5KB 不变；whats-new 共享 chunk 随代码
+  变为 `chunk-YEXPO2O4`（0.4KB gz），lazy total 157.2KB 不变。候选 03 记的「静态共享 chunk 不进入
+  page.js 预算」口径未变。
+
+**测试面（已落地）**：`tests/unit/app/about-whats-new.test.ts` **8 例**（真实 store fake + 注入
+modal / presenter）：启动打开成功后消费、选区导入红点与点击、debug 不消费、热修清理、未读点击失败 /
+重试、启动自动打开失败回退红点、loader 失败重试 / 并发单飞、关于页路由 / 实例复用 / 改语言重画；
+`tests/unit/view/about-modal.test.ts` **3 例**（fake DOM）：打开关闭焦点 / inert、更新日志高亮、
+切 Tab 懒加载与 relabel 重画。纯规则用例 **14 例**（+1）。`npm run check` 75 套 / **1639 条**全绿；
+一次性 headless Chrome **22 项**全过（seed pending 自动打开、debug 不消费、`#incoming=` 红点→点击消费、
+关于页与关闭焦点；0 console error / 0 exception，不入正式 smoke）。
+
+**删除测试**：删掉 `AboutWhatsNewController` → pending 判定后的消费、未读态、modal 懒加载、按钮路由与
+改语言重画重新散回 `main.ts` 的 `aboutModal` / `aboutUnread` / `syncAboutBtnLabel` / `openAboutModal`
+与启动分支；失败时序与并发加载只能靠真实浏览器重验。
+
 ## 7. 删除测试汇总
 
 - **S1 Worker 边界**：删掉 → 复杂度平移到每个 view + Worker 生命周期，`core` 只能靠真浏览器测。
@@ -605,6 +667,7 @@ export function hasOpenOverlay(doc?: Document): boolean;       // 主窗口快�
   在途纪律无从单测。
 - **app · 标签转换**：删掉 → 切 / 关 / 替换 / 回空态重新各手写一份清理与恢复清单，新能力要回头补四处 hook。
 - **view · 弹层生命周期**：删掉 → 两个居中 dialog 的 Esc / 遮罩 / 焦点 / inert 各自重写，叠层仲裁没有 owner。
+- **app · 关于 / 更新说明会话**：删掉 → 启动消费、未读、modal 懒加载、按钮路由与改语言重画重新散回 main。
 
 ## 8. 「逻辑不动调渲染」承诺边界
 

@@ -98,7 +98,7 @@ export class FakeNode {
   get isConnected(): boolean {
     let node: FakeNode | null = this;
     while (node?.parentNode) node = node.parentNode;
-    return node === this.ownerDocument.body || node instanceof FakeElement;
+    return node === this.ownerDocument.body;
   }
 
   get textContent(): string {

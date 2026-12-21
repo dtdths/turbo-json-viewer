@@ -561,3 +561,54 @@ esbuild 三入口（page/worker/sw）+ code splitting；vitest 单测覆盖 core
    而仓库现有 `build.mjs` 口径只把 `page.js` 计首屏、把该共享 chunk 归入 "lazy chunks total"（156.0 → 157.2KB），
    所以 59KB 预算形式上未破。本轮没有擅自改口径或抬预算，把这一口径盲区如实记在这里；
    是否把静态共享 chunk 纳入首屏预算留给后续独立决定。导览 / 示例仍动态 import，不改 CSS。
+
+## 修订（2026-12-21）：关于 / 更新说明的生命周期收成一个 app controller（候选 04）
+
+> 决策来源：2026-12-21 架构走查（候选 04）。**已实现（2026-12-21）**。
+> 本修订只移动 owner 与消费时机：`?whatsnew=1` > 匹配 pending + 有发布说明 > 选区导入红点的优先级、
+> SW 写入与「只持久化视图态」都不变（ADR-0033 §2.2 / ADR-0011）。
+
+1. **问题**：`whats-new.ts` 只回答 open / dot / none（并且已经先把 pending 清了）；`main.ts` 再解释结果、
+   维护 `aboutUnread`、懒加载 modal、在启动自动打开与按钮点击两处各拼一次 `highlightVersion` 参数，
+   `rerenderChrome` 还要分别调 `syncAboutBtnLabel` / `aboutModal.relabel`。`openAboutModal` 的懒加载没有
+   单飞；更关键的是 `resolveStartupWhatsNew` 在 modal 打开**之前**就清掉 pending，打开失败（懒加载 /
+   发布说明加载）时标记已经丢了。
+2. **一个 module**：`src/app/about-whats-new.ts` 的 `AboutWhatsNewController`，领域名**关于 / 更新说明会话**
+   （`CONTEXT.md`）。零 DOM import，注入
+   `{ store, version, hasReleaseNotes, isIncoming, search?, loadModal, presentUnread }`；
+   公开 `start()`、`openFromButton()`、`refreshLocale()`、`isUnread()`。它独占 pending 判定后的消费、
+   未读态、modal 实例与懒加载、打开路由与文案重画；`main.ts` 只剩装配（i18n + class presenter、
+   动态 import loader、按钮事件）。
+3. **纯规则与 SW 写入留在旁边**：`whats-new.ts` 的 `decideStartupWhatsNew` 改成**只读判定**，返回
+   `{ action: 'open'; consumePending } | { action: 'dot' } | { action: 'none'; clearPending }`；
+   `recordInstallEvent`、`clearPendingWhatsNew` 不变。`?whatsnew=1` 仍最先、且不消费 pending；
+   匹配 pending 且该版本有发布说明时，正常启动进入 open；选区导入进入 dot 并保留 pending；
+   热修 / 版本不匹配的 pending 交给 controller 静默清除。
+4. **打开成功后才消费**：controller 先 `loadModal(version)` → `modal.open(...)`，解析成功后才
+   `clearPendingWhatsNew`。`?whatsnew=1` 的 open 不消费 pending。启动自动打开失败时保留 pending 并
+   点亮未读红点（与选区导入红点同形），点击可重试；未读点击打开失败同样保留未读 / pending，成功后才清。
+   `loadModal` 单飞（并发只加载一次），失败清在途 promise 以便重试；成功后复用同一 modal 实例。
+5. **按钮与重画**：`openFromButton` 统一路由——未读 → 更新日志 + 高亮当前版本，成功清未读 / pending；
+   否则普通关于页。`refreshLocale` 重画按钮未读文案，并只在 modal 已打开时调 `relabel`；
+   `main.ts` 的 `rerenderChrome` 不再直接碰 `aboutModal` / `aboutUnread`。
+6. **测试面（已落地）**：新增 `tests/unit/app/about-whats-new.test.ts` **8 例**（真实 store fake +
+   注入 modal / presenter）：启动打开成功后消费、选区导入红点与点击、`?whatsnew=1` 不消费、
+   热修不匹配清理、未读点击失败保留后重试、启动自动打开失败回退红点、loader 失败重试与并发单飞、
+   无未读走关于页 / 实例复用 / 改语言重画。新增 `tests/unit/view/about-modal.test.ts` **3 例**
+   （fake DOM）：打开关闭焦点与背景 inert、更新日志高亮、切 Tab 懒加载与 relabel 重画。
+   `tests/unit/view/about-whats-new.test.ts` 的纯规则断言改为判定（+1），共 **14 例**。
+   单测 **1627 → 1639**（73 → 75 套）；`npm run check` 全绿；一次性 headless Chrome **22 项**检查全过
+   （seed pending → 自动打开高亮并清除；`?whatsnew=1` 保留 pending；`#incoming=` 只亮红点、点击消费；
+   无 pending 点击走关于页；关闭后焦点回 `aboutBtn`、0 console error / 0 exception，不入正式 smoke）。
+7. **预算**：`page.js` 59,699 → **59,967 B gz（58.3 → 58.6KB，预算 59KB 未动，余约 0.4KB）**；
+   `page.css` 11.6 / `worker.js` 66.3 / about-modal chunk 2.5KB 不变；原 whats-new 的共享 chunk
+   随代码变为 `chunk-YEXPO2O4`（0.8KB raw / 0.4KB gz），`lazy chunks total` 仍 **157.2KB**。
+   候选 03 记录的「静态共享 chunk 不计入 page.js 预算」口径未变。
+8. **被否决**：把生命周期留在 `main.ts`、只把纯判定函数改名（规则与动作仍分居，失败清标记的时序仍在
+   main）；把 modal 的懒加载与未读状态并进 `whats-new.ts`（SW 会 import 含 DOM / 懒加载的模块）；
+   在 `whats-new.ts` 里先清再让 controller 打开（就是本轮要修的「失败先丢标记」）；把发布说明目录搬进
+   controller（候选 05 的 release catalog 单独处理）。
+
+**删除测试**：删掉 `AboutWhatsNewController` → pending 判定后的消费、未读态、modal 懒加载、按钮路由与
+改语言重画重新散回 `main.ts` 的 `aboutModal` / `aboutUnread` / `syncAboutBtnLabel` / `openAboutModal` 与
+启动 `.then` 分支；失败时序与并发加载只能靠真实浏览器重验。
