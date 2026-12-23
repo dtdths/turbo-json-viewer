@@ -786,5 +786,44 @@ export function runCoreContract(label: string, create: HarnessFactory): void {
       await nextTask();
       expect(events).toHaveLength(4);
     });
+
+    /* --------------------- v0.3.0 新命令（ADR-0034 / 0035 / 0036） --------------------- */
+
+    it('inspectNode / unpackNodeJson / promoteExprRoot：跨适配器可用且派生根独立', async () => {
+      const loaded = await load('{"s":"{\\"a\\":1}","arr":[{"k":1}],"n":1700000000}');
+
+      const inspected = await h.api.inspectNode({ rootId: loaded.rootId, path: '$.s', seq: 7 });
+      expect(inspected).toMatchObject({ rootId: loaded.rootId, seq: 7, path: '$.s', kind: 'string' });
+      expect(inspected.recognitions).toContainEqual({ kind: 'embedded-json', rootKind: 'object', count: 1 });
+      expect(inspected.breadcrumb.map((level) => level.path)).toEqual(['$', '$.s']);
+      const ts = await h.api.inspectNode({ rootId: loaded.rootId, path: '$.n', seq: 8 });
+      expect(ts.recognitions[0]).toMatchObject({ kind: 'timestamp', epochMs: 1700000000000, unit: 's' });
+
+      const unpacked = await h.api.unpackNodeJson({ rootId: loaded.rootId, path: '$.s' });
+      expect(unpacked.rootId).not.toBe(loaded.rootId);
+      expect(unpacked.meta.name).toBe('doc-s.json');
+      expect((await h.api.getNodeJson({ rootId: unpacked.rootId, path: '$.a' })).text).toBe('1');
+      expect((await h.api.rawSource({ rootId: unpacked.rootId })).text).toBe('{"a":1}');
+
+      const evaluated = await h.api.eval({
+        rootId: loaded.rootId,
+        seq: 1,
+        text: '$.arr',
+        strict: false,
+        budget: 'standard',
+      });
+      expect(evaluated.ok).toBe(true);
+      if (evaluated.ok) {
+        const promoted = await h.api.promoteExprRoot({ exprRootId: evaluated.rootId });
+        expect(promoted.rootId).not.toBe(evaluated.rootId);
+        expect(promoted.meta.name).toBe('doc-expr.json');
+        const text = (await h.api.getNodeJson({ rootId: promoted.rootId, path: '$' })).text;
+        expect(JSON.parse(text)).toEqual([{ k: 1 }]);
+      }
+
+      expect(
+        (await errorOf(h.api.inspectNode({ rootId: 'doc:999', path: '$', seq: 1 }))).code,
+      ).toBe('NO_ROOT');
+    });
   });
 }

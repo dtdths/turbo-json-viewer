@@ -2,7 +2,7 @@
 
 > 首次提交前的工作清单，分四块：**仓库侧**（能自动验证，已逐条跑过）、**素材与文案**（已生成，改文案只改单一来源）、
 > **人工步骤**（仪表盘里只有你能做，走 `scripts/cws-submit-wizard.sh`）、**发布后冒烟**。
-> 事实依据：`docs/research/mv3-store.md`（MV3 / 商店约束调研）、`docs/adr/`。当前版本 **0.1.0**，分发方式 **Public**（2026-11-25 拍板，原「Unlisted 先行」作废）。
+> 事实依据：`docs/research/mv3-store.md`（MV3 / 商店约束调研）、`docs/adr/`。当前版本 **0.3.0**，分发方式 **Public**（2026-11-25 拍板，原「Unlisted 先行」作废）。
 
 ## A. 仓库侧（2026-11-23 实测）
 
@@ -15,11 +15,11 @@
 | 权限最小化：只有 `storage` + `contextMenus`，**无 host_permissions** | ✅ | 同上；ADR-0031 红线 |
 | 图标 16 / 32 / 48 / 128 齐备且随包 | ✅ | `dist/icons/*.png`（`scripts/gen-icons.mjs` 是唯一来源，别手改 PNG） |
 | `_locales` en / zh_CN 键完全对齐（各 4 条） | ✅ | 逐键比对，无缺漏 |
-| 版本号合规（1–4 段点分整数） | ✅ | `0.1.0`；**每次上传必须严格大于上一版** |
+| 版本号合规（1–4 段点分整数） | ✅ | `0.3.0`；**每次上传必须严格大于上一版** |
 | 构建产物无源码 / sourcemap 混入 | ✅ | 打包脚本对 `.map` / `.ts` / `.mjs` / `.md` 直接报错 |
 | `manifest.json` 位于 zip 根目录 | ✅ | `unzip -l` 首行即 manifest |
-| 可上传 zip + 确定性摘要 | ✅ | `npm run package` → `.spike/release/turbo-json-viewer-0.1.0.zip`，330 KB / 27 条目 / `sha256 3401ddb8…fa3b3`（同输入两次一致） |
-| 单测 / 冒烟 | ✅ | `npm run check` 1575 / 68 文件；17 套冒烟串行全绿 |
+| 可上传 zip + 确定性摘要 | ✅ | `npm run package` → `.spike/release/turbo-json-viewer-0.3.0.zip`，363.3 KB / 36 条目 / `sha256 6b6fa94e896d5d469809bab4066074ea6ff629e3619a8a79f6881f48b648f362`（同输入两次一致） |
+| 单测 / 冒烟 | ✅ | `npm run check` 1853 / 81 文件；18 套冒烟串行全绿（含 `smoke-v030` 37/37） |
 | 品牌版本号与 manifest 不漂移 | ✅ | `page.html` 的 `{{TJV_VERSION}}` 由 `build.mjs` 用 `manifest.version` 替换（2026-11-23 由手写 `BETA` 改来），冒烟断言 `v<version>` |
 
 ## B. 素材与文案（已生成，都在 `.spike/`，不进版本库）
@@ -137,3 +137,16 @@ node .spike/e2e/menu-registration.mjs                       # 右键菜单注册
 | 6 | **zh-CN listing 未提交**（本次只填默认语言 en） | 要加走 Store listing → Add language → 重新送审；不需要升版本号 |
 
 数据使用问卷口径（本次实填）：勾 **网站内容**（网页选中的文本会送进查看器，本地处理也算处理用户数据）+ 底部 3 个认证复选框全选 + 隐私政策 URL `https://dtdths.github.io/turbo-json-viewer/privacy/`（51 字符，输入框显示会被截断，看计数器核对）。
+
+## I. v0.3.0 发布准备（2026-12-23）
+
+- **版本**：`0.3.0`（`package.json` / `package-lock.json` / `src/app/manifest.json` / 发布说明 `RELEASE_VERSIONS` 同步）。
+- **可上传包**：`.spike/release/turbo-json-viewer-0.3.0.zip` — 36 条目 / 原始 1130.5 KB / zip 363.3 KB，
+  sha256 `6b6fa94e896d5d469809bab4066074ea6ff629e3619a8a79f6881f48b648f362`；`manifest.json` 在根目录，版本 `0.3.0`。
+- **商店素材（已重生成）**：`.spike/store/screens/` — 5 张 1280×800 + 1 张 440×280，均 24-bit RGB 无 alpha；内容为 v0.3.0 界面。
+- **文案**：`docs/release/listing.json` 的 en / zh 描述、测试说明、截图说明已补齐 v0.3.0 功能；
+  `src/app/_locales/{en,zh_CN}/messages.json` 的 `extDesc` 同步更新（控制台摘要取包内 extDesc：en 121 字符、zh 58 字符）。
+- **自动预检**：`WIZARD_DRY_RUN=1 bash scripts/cws-submit-wizard.sh` 通过（构建/打包/listing ≤ 限制/素材尺寸/隐私政策页均合规）。
+- **仍需人工在仪表盘完成**：运行 `scripts/cws-submit-wizard.sh`（交互式），上传 zip + 单独上传 `dist/icons/icon-128.png`、
+  填 en/zh listing 与截图、Privacy practices、确认联系邮箱已验证、选择 Public 并 Submit for review。
+- **发布后**：按 §D / 向导第 8 阶段在无痕窗口装真机版冒烟，并将结果回填 `docs/research/mv3-store.md` §12-E。

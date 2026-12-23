@@ -50,7 +50,9 @@ import type { IncomingStore } from '../shared/incoming';
 import { createReleaseCatalog } from '../view/about/release-catalog';
 import { readCurrentVersion } from './whats-new';
 import { AboutWhatsNewController } from './about-whats-new';
-import { LARGE_DOC_WARN_BYTES } from '../protocol/versions';
+import {
+  LARGE_DOC_WARN_BYTES,
+} from '../protocol/versions';
 import { parentPath, ROOT_PATH } from '../shared/path';
 import {
   exportFileName,
@@ -64,12 +66,14 @@ import type {
   DocumentMeta,
   FidelityHit,
   FidelityReport,
+  InspectNodeReply,
   JsonKind,
   RawMeta,
   Row,
   SortOrder,
+  ValueRecognition,
 } from '../protocol/types';
-import type { EditReply, RootVersion } from '../protocol/messages';
+import type { EditReply, ExportReply, RootVersion } from '../protocol/messages';
 import { DocSession, type LandingPlan } from './doc-session';
 import type { ViewAnchor } from '../viewmodel/tab-view-data';
 import { TabViewState } from './tab-view-state';
@@ -96,7 +100,8 @@ import { ExpressionPanel } from '../view/panels/expression-panel';
 import { ExpressionBar } from '../view/panels/expression-bar';
 import { EXPR_COPY } from '../view/expression-copy';
 import { createMenu } from '../view/menu';
-import { hasOpenOverlay } from '../view/overlay';
+import { createOverlay, hasOpenOverlay } from '../view/overlay';
+import { ConfirmDialog } from '../view/confirm-dialog';
 import { createViewStateStore } from './storage';
 import { currentLocale, formatNumber, initI18n, setLocalePref, t, type MessageKey } from '../i18n';
 import { applyStaticMessages } from '../i18n/dom';
@@ -166,6 +171,26 @@ const expressionHost = el('expressionPanel');
 const exprBarRoot = el('exprBar');
 const selPath = el('selPath');
 const selMeta = el('selMeta');
+const selBreadcrumb = el('selBreadcrumb');
+const selActions = el('selActions');
+const selCopyValue = el<HTMLButtonElement>('selCopyValue');
+const selCopyPath = el<HTMLButtonElement>('selCopyPath');
+const selEdit = el<HTMLButtonElement>('selEdit');
+const selValue = el('selValue');
+const selRecognitions = el('selRecognitions');
+const statusFormat = el('statusFormat');
+const escapedBar = el('escapedBar');
+const escapedNewTab = el<HTMLButtonElement>('escapedNewTab');
+const escapedReplace = el<HTMLButtonElement>('escapedReplace');
+const escapedClose = el<HTMLButtonElement>('escapedClose');
+const urlConfirm = el('urlConfirm');
+const urlConfirmBackdrop = el('urlConfirmBackdrop');
+const urlConfirmHost = el('urlConfirmHost');
+const urlConfirmUrl = el('urlConfirmUrl');
+const urlConfirmDontAsk = el<HTMLInputElement>('urlConfirmDontAsk');
+const urlConfirmCancel = el<HTMLButtonElement>('urlConfirmCancel');
+const urlConfirmOpen = el<HTMLButtonElement>('urlConfirmOpen');
+const confirmDialog = new ConfirmDialog(el('confirmDialog'));
 const profilePanel = el('profilePanel');
 const repairBar = el('repairBar');
 const repairText = el('repairText');
@@ -277,11 +302,11 @@ const tabStrip = new TabStrip(el('tabStrip'), {
     tabTransition.switchTab(id);
   },
   onClose: (id) => {
-    tabTransition.closeTab(id);
+    void tabTransition.closeTab(id);
   },
   onAdd: () => {
     onboarding.userImportStarted();
-    importLayer.openNewTab();
+    void importLayer.openNewTab();
   },
   // 拖拽排序（#18 修订 2026-11-11）：顺序是工作区级状态，活动标签不变
   onMove: (id, toIndex) => {
@@ -310,6 +335,7 @@ function focusTree(): void {
 const rawView = new RawView(rawHost, {
   rowHeight: settings.get('rowHeight'),
   onScroll: (top: number) => rawSource.scrollTo(top),
+  canLocate: () => meta?.format !== 'ndjson',
   // 双向定位（#30 / ADR-0019）：行号 gutter 按钮 → 树；行右键 → 菜单（键盘等价入口）
   onLocate: (line: number) => {
     void jumpRawToTree(line);
@@ -431,6 +457,8 @@ let editingPath: string | null = null;
 /** 编辑器打开时所属的 doc 根（切标签 / 换文档后 Apply 必须丢弃，ADR-0009 §3） */
 let editingRootId: string | null = null;
 let ctxPath: string | null = null;
+/** 右键菜单当前行的类型（非 JSON 字符串不显示解包项） */
+let ctxKind: JsonKind | null = null;
 /** 右键菜单打开时该行的原文档路径（#47 #8）：只有表达式结果根的行有；`null` = 计算值 / 非表达式视图。 */
 let ctxOriginPath: string | null = null;
 
@@ -513,7 +541,8 @@ function bindTab(tab: TabState): void {
 
 /** 行尾「在原文中定位」入口开关（#30）：表达式结果根无源文本；plain（修复文档）无可靠映射。 */
 function syncLocateRaw(): void {
-  tree.setLocateRaw(!expression.active && meta?.repair === undefined);
+  // NDJSON 首版禁用双向定位（ADR-0035 §2.4），与修复文档 plain 同口径。
+  tree.setLocateRaw(!expression.active && meta?.repair === undefined && meta?.format !== 'ndjson');
 }
 
 /** 工具栏 / 三条常驻提示条 / 状态栏按活动标签重画（文档名与字节数分别由标签条、状态栏承担）。 */
@@ -531,6 +560,8 @@ function renderTabChrome(): void {
   renderFidelity();
   renderRawChrome();
   syncLocateRaw();
+  syncEscapedBar();
+  refreshInspector();
   updateStatus();
 }
 
@@ -608,6 +639,8 @@ function presentEmptyState(): void {
   session.restore({ rootId: null, docRevision: 0, rowVersion: 0, totalRows: 0 });
   meta = null;
   selected = null;
+  refreshInspector();
+  syncEscapedBar();
   fidelityPending = false;
   fidelitySeq += 1;
   // 文档概要（#43 / ADR-0025 §8）：回空态 = 清空，不采
@@ -703,6 +736,7 @@ function applyLanding(plan: LandingPlan): void {
     tree.setChangedPath(plan.flashPath);
     window.setTimeout(() => tree.setChangedPath(null), CHANGED_FLASH_MS);
   }
+  refreshInspector();
   updateStatus();
 }
 
@@ -1014,6 +1048,16 @@ function staleProfile(): void {
 }
 
 /**
+ * 临时修改全部撤销（重置 / 撤销或重做回未修改态）后，值图已回到干净状态：
+ * 右栏可见时按需重采概要，避免停留在「文档已修改，概要待更新」。
+ * 仍处于修改态时保持 stale（不在编辑路径上自动重采，ADR-0025 §8）。
+ */
+function refreshProfileAfterCleanEdits(): void {
+  if (editState.dirty) return;
+  scheduleProfile();
+}
+
+/**
  * 按需触发一次采样（ADR-0025 §2）：导入 / 切标签后的首帧之后、右栏由折叠展开、
  * 或首次进表达式模式（`force` = 右栏折叠也要采，补全需要）时调用。
  * 实际 `core.profile` 调用推迟到 `requestIdleCallback`（无则 `setTimeout 0`），导入路径零新增成本。
@@ -1085,6 +1129,14 @@ function layerContext(): LayerContext {
  * `./import/layer`（adapter）。外部入口（导入按钮 / ⌘O / 拖放 / 粘贴）
  * 仍在本文件——它们还要管「初始空态直接导入」「拖放落点分流」这些不属于层的事。
  */
+/** 场景 B（ADR-0035 §2.2）：解析失败的转义 JSON 载荷；只保留到下一次导入 / 关闭层。 */
+let pendingUnescape: {
+  source: 'file' | 'paste' | 'clipboard';
+  data: ArrayBuffer | string;
+  name: string;
+  target?: 'replace' | 'new-tab';
+} | null = null;
+
 const importLayer = new ImportLayer({
   dom: {
     root: empty,
@@ -1117,6 +1169,7 @@ const importLayer = new ImportLayer({
   actions: {
     onBeforeClose: () => {
       if (importLayer.isBusy()) loadSeq += 1;
+      pendingUnescape = null;
     },
     onImport: (payload, target) => {
       if (payload.kind === 'file') void importFile(payload.file, target);
@@ -1124,6 +1177,12 @@ const importLayer = new ImportLayer({
     },
     confirmDiscard: confirmDiscardEdits,
     onLimitDenied: () => showToast(t('app.tabs.limit', { n: workspace.max }), 3000, 'error'),
+    onUnescape: () => {
+      const pending = pendingUnescape;
+      if (!pending) return;
+      pendingUnescape = null;
+      void importBuffer(pending.source, pending.data, pending.name, pending.target, { unescape: true });
+    },
   },
 });
 
@@ -1147,7 +1206,9 @@ async function importBuffer(
   data: ArrayBuffer | string,
   name: string,
   target?: 'replace' | 'new-tab',
+  opts: { unescape?: boolean } = {},
 ): Promise<ImportOutcome> {
+  pendingUnescape = null;
   const resolvedTarget = target ?? currentImportTarget();
   // 软上限在**解析前**判：满 8 个时不要先把 50MB 解析完再拒绝。
   // 注意空工作区的 canAdd 也是 false（activeId=null），第一个标签必须放行。
@@ -1167,19 +1228,31 @@ async function importBuffer(
       source,
       data,
       name,
-      // ADR-0011 §1/§5：设置关闭修复/自适应时按偏好导入
-      opts: { repair: settings.get('repairTruncated'), adaptiveExpand: settings.get('adaptiveExpand') },
+      // ADR-0011 §1/§5：设置关闭修复/自适应时按偏好导入；unescape = 场景 B 显式反转义重试
+      opts: {
+        repair: settings.get('repairTruncated'),
+        adaptiveExpand: settings.get('adaptiveExpand'),
+        unescape: opts.unescape === true,
+      },
     });
     if (loadId !== loadSeq) {
       // 回包已被更新的导入 / 关闭入口层作废：Worker 已经建好新根，必须释放，否则孤儿根泄漏
       void core.closeRoot(reply.rootId).catch(() => undefined);
       return 'failed';
     }
-    return tabTransition.documentLoaded(reply, resolvedTarget) ? 'ok' : 'failed';
+    const loaded = tabTransition.documentLoaded(reply, resolvedTarget);
+    if (!loaded) return 'failed';
+    // 场景 A（ADR-0035 §2.2）：根为合法 JSON 字符串且内容可解析为对象/数组 → 显示可关闭提示条
+    detectEscapedRoot(reply.rootId);
+    return 'ok';
   } catch (error) {
     if (loadId !== loadSeq) return 'failed';
     const coreError = CoreError.from(error);
     if (coreError.code === 'CANCELLED') return 'failed';
+    // 场景 B：标准解析失败但包上引号可解为合法对象/数组 → 导入层内显式「反转义并导入」
+    if (coreError.code === 'PARSE' && coreError.unescapeCandidate && inLayer) {
+      pendingUnescape = { source, data, name, target: resolvedTarget };
+    }
     if (inLayer) {
       importLayer.setError(coreError);
       importLayer.setBusy(false);
@@ -1228,16 +1301,18 @@ async function consumeIncomingSelection(): Promise<void> {
  */
 async function downloadImportedSelection(): Promise<void> {
   if (!session.rootId || !meta) return;
-  const name = currentExportName();
-  if (name === null) return;
+  const baseName = currentExportName();
+  if (baseName === null) return;
   try {
-    const { text, bytes } = await core.exportDoc(
+    const reply = await core.exportDoc(
       session.rootId,
       settings.get('jsonIndent'),
       settings.get('escapeUnicode'),
     );
-    downloadText(name, text);
-    exportLastAction = { mode: 'file', name, bytes };
+    const name =
+      reply.format === 'ndjson' ? baseName.replace(/\.json$/i, '.ndjson') : baseName;
+    downloadText(name, reply.text);
+    exportLastAction = { mode: 'file', name, bytes: reply.bytes };
   } catch (error) {
     showError(error);
   }
@@ -1262,6 +1337,9 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 document.addEventListener('paste', (event: ClipboardEvent) => {
+  // 居中弹层（子树编辑 / 确认 / URL 确认 / 关于）打开期间，页面级粘贴导入一律让路：
+  // 编辑弹层打开但焦点暂不在 CM6（懒加载中 / 点在弹层空白）时，粘贴不应再叠一个导入确认层。
+  if (hasOpenOverlay()) return;
   if (isEditableTarget(event.target)) return;
   if (importLayer.isBusy()) return;
   const text = event.clipboardData?.getData('text/plain');
@@ -1280,7 +1358,7 @@ document.addEventListener('paste', (event: ClipboardEvent) => {
   event.preventDefault();
   if (mode === 'initial') {
     onboarding.userImportStarted();
-    importLayer.openPending({ kind: 'text', text, name: t('app.clipboardFile') });
+    void importLayer.openPending({ kind: 'text', text, name: t('app.clipboardFile') });
     return;
   }
   void importBuffer('paste', text, t('app.clipboardFile'));
@@ -1291,6 +1369,8 @@ window.addEventListener('dragover', (event: DragEvent) => {
 });
 window.addEventListener('drop', (event: DragEvent) => {
   event.preventDefault();
+  // 居中弹层打开期间不接收页面级文件拖放导入（否则精简确认层与当前弹窗叠加）
+  if (hasOpenOverlay()) return;
   if (importLayer.isBusy()) return;
   const file = event.dataTransfer?.files?.[0];
   if (!file) return;
@@ -1317,12 +1397,12 @@ window.addEventListener('drop', (event: DragEvent) => {
   }
   // 文档视图内拖放（#47 #2）：打开**精简确认层**，两个落点由用户当场选
   onboarding.userImportStarted();
-  importLayer.openPending({ kind: 'file', file });
+  void importLayer.openPending({ kind: 'file', file });
 });
 
 importBtn.addEventListener('click', () => {
   onboarding.userImportStarted();
-  if (session.rootId) importLayer.open();
+  if (session.rootId) void importLayer.open();
   else fileInput.click();
 });
 pickBtn.addEventListener('click', () => fileInput.click());
@@ -1524,14 +1604,24 @@ function renderEditBadge(): void {
 }
 
 /** 替换文档会丢弃临时修改：有修改时先确认（edit-spec §5）。 */
-function confirmDiscardEdits(): boolean {
+async function confirmDiscardEdits(): Promise<boolean> {
   if (!editState.dirty) return true;
-  return window.confirm(t('app.confirm.discardEdits', { n: editState.count }));
+  return confirmDialog.confirm({
+    title: t('app.confirm.ok'),
+    message: t('app.confirm.discardEdits', { n: editState.count }),
+    confirmLabel: t('app.confirm.ok'),
+    cancelLabel: t('app.edit.cancel'),
+  });
 }
 
-function confirmReset(): boolean {
+async function confirmReset(): Promise<boolean> {
   if (!editState.dirty) return false;
-  return window.confirm(t('app.confirm.resetEdits', { n: editState.count }));
+  return confirmDialog.confirm({
+    title: t('app.confirm.ok'),
+    message: t('app.confirm.resetEdits', { n: editState.count }),
+    confirmLabel: t('app.confirm.ok'),
+    cancelLabel: t('app.edit.cancel'),
+  });
 }
 
 /**
@@ -1625,6 +1715,7 @@ async function undoEdit(): Promise<boolean> {
     const reply = await core.undo(session.rootId);
     // 搜索 stale / 大纲刷新已在 applyLanding（edit 意图的 landing 计划）内统一
     applyModelReply(reply);
+    refreshProfileAfterCleanEdits();
     return true;
   } catch (error) {
     if (CoreError.from(error).code === 'NO_HISTORY') return false;
@@ -1640,6 +1731,7 @@ async function redoEdit(): Promise<boolean> {
     const reply = await core.redo(session.rootId);
     // 搜索 stale / 大纲刷新已在 applyLanding（edit 意图的 landing 计划）内统一
     applyModelReply(reply);
+    refreshProfileAfterCleanEdits();
     return true;
   } catch (error) {
     if (CoreError.from(error).code === 'NO_HISTORY') return false;
@@ -1652,11 +1744,12 @@ async function redoEdit(): Promise<boolean> {
 async function resetEdits(skipConfirm = false): Promise<boolean> {
   if (expression.active) return false;
   if (!session.rootId || !editState.dirty) return false;
-  if (!skipConfirm && !confirmReset()) return false;
+  if (!skipConfirm && !(await confirmReset())) return false;
   try {
     const reply = await core.reset(session.rootId);
     // 搜索 stale / 大纲刷新已在 applyLanding（edit 意图的 landing 计划）内统一
     applyModelReply(reply);
+    refreshProfileAfterCleanEdits();
     return true;
   } catch (error) {
     if (CoreError.from(error).code !== 'NO_HISTORY') showError(error);
@@ -1681,12 +1774,17 @@ function currentNameFlags(): ExportNameFlags {
 }
 
 /** 当前导出文件名：表达式结果视图导出 = 「文档名」-expr-N.json（与文档导出区分，ADR-0018 §4）。 */
-function currentExportName(): string | null {
+function currentExportName(ndjson = false): string | null {
   const base = currentBaseName();
   if (base === null) return null;
   const resultRoot = expression.activeRootId();
   if (resultRoot !== null) return exprExportFileName(base, resultRoot);
-  return exportFileName(base, currentNameFlags());
+  // NDJSON 文档的显示名常以 .ndjson/.jsonl 结尾：先剥掉原扩展名，避免导出成 .ndjson.ndjson
+  const isNdjsonDoc = meta?.format === 'ndjson';
+  const cleanBase = isNdjsonDoc ? base.replace(/\.(?:ndjson|jsonl)$/i, '') : base;
+  const name = exportFileName(cleanBase, currentNameFlags());
+  // NDJSON 默认导出（ADR-0035 §2.4）：文件名后缀 .ndjson；编辑成非数组根时由 Worker 回落 .json
+  return ndjson && isNdjsonDoc ? name.replace(/\.json$/i, '.ndjson') : name;
 }
 
 /** 系统「另存为」返回的最小句柄形状（File System Access API 的局部声明，避免 lib.dom 版本差异）。 */
@@ -1756,45 +1854,77 @@ function applyExportName(
  * 取消 = 不导出、不改名、零副作用。无 FSA（或被环境/策略拒绝）时回落普通下载，
  * 无确认框、如实记录。
  */
-async function exportDoc(): Promise<void> {
+async function exportDoc(opts: { format?: 'json' | 'ndjson' } = {}): Promise<void> {
   if (!session.rootId || !meta) return;
-  // 文件名必须在 await 前定：导出期间切标签会用新标签的名字命名旧内容
-  const name = currentExportName();
-  if (name === null) return;
   const tabId = activeTab()?.id ?? null;
   const flags = currentNameFlags();
   const oneOff = expression.activeRootId() !== null;
   const rootId = session.rootId;
+  // NDJSON（ADR-0035 §2.4）：Worker 回包决定实际格式（根被编辑成非数组 → 自动回落 .json），
+  // 因此先导出文本再定文件名；其它文档保持「先弹另存为框再导出」的既有顺序。
+  const needsFormat = !oneOff && (meta.format === 'ndjson' || opts.format !== undefined);
+  let preReply: ExportReply | null = null;
+  let name = currentExportName();
+  if (name === null) return;
   setExportButtonsDisabled(true);
   try {
+    if (needsFormat) {
+      preReply = await core.exportDoc(
+        rootId,
+        settings.get('jsonIndent'),
+        settings.get('escapeUnicode'),
+        opts.format,
+      );
+      if (session.rootId !== rootId) return;
+      name = currentExportName(preReply.format === 'ndjson') ?? name;
+    }
     const picker = saveFilePicker();
     if (!picker) {
-      const { text, bytes } = await core.exportDoc(rootId, settings.get('jsonIndent'), settings.get('escapeUnicode'));
-      downloadText(name, text);
-      exportLastAction = { mode: 'file', name, bytes };
+      const reply =
+        preReply ??
+        (await core.exportDoc(
+          rootId,
+          settings.get('jsonIndent'),
+          settings.get('escapeUnicode'),
+          opts.format,
+        ));
+      downloadText(name, reply.text);
+      exportLastAction = { mode: 'file', name, bytes: reply.bytes };
       return;
     }
+    const isNdjson = name.toLowerCase().endsWith('.ndjson');
     let handle: SaveFileHandleLike | null = null;
     try {
       handle = await picker({
         suggestedName: name,
-        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+        types: [
+          isNdjson
+            ? { description: 'NDJSON', accept: { 'application/x-ndjson': ['.ndjson'] } }
+            : { description: 'JSON', accept: { 'application/json': ['.json'] } },
+        ],
       });
     } catch (error) {
       // 用户取消系统对话框：零副作用（不导出、不改名、不报错）
       if ((error as { name?: string } | null)?.name === 'AbortError') return;
       // API 存在但被环境/企业策略拒绝：回落普通下载，导出不中断（如实记录在 ADR）
     }
-    const { text, bytes } = await core.exportDoc(rootId, settings.get('jsonIndent'), settings.get('escapeUnicode'));
+    const reply =
+      preReply ??
+      (await core.exportDoc(
+        rootId,
+        settings.get('jsonIndent'),
+        settings.get('escapeUnicode'),
+        opts.format,
+      ));
     if (!handle) {
-      downloadText(name, text);
-      exportLastAction = { mode: 'file', name, bytes };
+      downloadText(name, reply.text);
+      exportLastAction = { mode: 'file', name, bytes: reply.bytes };
       return;
     }
     const writable = await handle.createWritable();
-    await writable.write(text);
+    await writable.write(reply.text);
     await writable.close();
-    exportLastAction = { mode: 'file', name: handle.name, bytes };
+    exportLastAction = { mode: 'file', name: handle.name, bytes: reply.bytes };
     applyExportName(tabId, handle.name, name, flags, oneOff);
   } catch (error) {
     showError(error);
@@ -1845,12 +1975,18 @@ function syncExportUi(): void {
  */
 const exportMenuController = createMenu({
   element: exportMenu,
-  itemSelector: '[data-export-mode]',
+  itemSelector: '[data-export-mode], [data-export-format]',
   trigger: exportMenuBtn,
   onSelect: (item) => {
-    const mode = normalizeExportMode(item.dataset.exportMode);
-    rememberExportMode(mode);
-    void runExportMode(mode).finally(() => {
+    const task =
+      item.dataset.exportFormat === 'json'
+        ? exportDoc({ format: 'json' })
+        : (() => {
+            const mode = normalizeExportMode(item.dataset.exportMode);
+            rememberExportMode(mode);
+            return runExportMode(mode);
+          })();
+    void task.finally(() => {
       const active = document.activeElement;
       // 菜单若被重新打开（导出较慢时用户又点开），焦点在菜单里是「用户的选择」，不动。
       const leftInClosedMenu = exportMenu.hidden && exportMenu.contains(active);
@@ -1862,6 +1998,11 @@ const exportMenuController = createMenu({
 
 function openExportMenu(): void {
   if (exportMenuBtn.disabled) return;
+  // NDJSON 文档（ADR-0035 §2.4）：下拉额外提供「导出为标准 JSON 数组（.json）」
+  const ndjsonItem = exportMenu.querySelector<HTMLButtonElement>('[data-export-format="json"]');
+  if (ndjsonItem) {
+    ndjsonItem.hidden = !(meta?.format === 'ndjson' && expression.activeRootId() === null);
+  }
   const items = exportMenuItems();
   const preferred = items.find((item) => item.dataset.exportMode === currentExportMode()) ?? items[0] ?? null;
   exportMenuController.open(
@@ -1954,10 +2095,16 @@ const ctxMenuController = createMenu({
       return;
     }
     if (act === 'edit') void openEditor(path);
+    if (act === 'unpack-json' && session.rootId) {
+      // Base64 内嵌 JSON 需要先解码；普通转义 JSON 直接按原串解析
+      const sourceKind = inspectorUnpackSource(path) ?? 'raw';
+      void unpackNodeToNewTab(session.rootId, path, sourceKind);
+    }
     if (act === 'locate-raw') void jumpTreeToRaw(path);
   },
   onClose: () => {
     ctxPath = null;
+    ctxKind = null;
     ctxOriginPath = null;
   },
 });
@@ -2004,6 +2151,7 @@ function showContextMenu(path: string, x: number, y: number, row: Row): void {
   ctxMenuController.close('programmatic');
   ctxPath = path;
   const kind = row.kind;
+  ctxKind = kind;
   const isContainerKind = kind === 'object' || kind === 'array';
   // 启用规则（ADR-0010 §1 / 修订 §启用规则）：容器没有原始值；根没有键名；子树项只在「有子孙的容器」上可用。
   setCtxItemDisabled(COPY_ACT.subtree, false);
@@ -2036,11 +2184,19 @@ function showContextMenu(path: string, x: number, y: number, row: Row): void {
   }
   // 表达式结果只读（ADR-0018 §1）：结果根上的编辑入口一律禁用（复制四格式照常可用）
   setCtxItemDisabled('edit', expression.active, t('app.toast.exprReadonly'));
-  // 双向定位（#30）：表达式结果根没有源文本；plain（修复文档）没有可靠的行/路径映射
+  // 节点级内嵌 JSON 解包（ADR-0035 §2.2；用户反馈收口）：仅当该 string 节点经本地识别
+  // 确认含合法 JSON 对象/数组（含 Base64 内嵌）时才显示，非 JSON 字符串不出现该项。
+  syncUnpackItem();
+  // 双向定位（#30）：表达式结果根没有源文本；plain（修复文档）/ NDJSON 没有可靠的行/路径映射
+  const rawBlocked = expression.active || meta?.repair !== undefined || meta?.format === 'ndjson';
   setCtxItemDisabled(
     'locate-raw',
-    expression.active || meta?.repair !== undefined,
-    expression.active ? t('app.toast.exprNoSource') : t('app.toast.rawPlainMode'),
+    rawBlocked,
+    expression.active
+      ? t('app.toast.exprNoSource')
+      : meta?.format === 'ndjson'
+        ? t('app.nd.rawNotice')
+        : t('app.toast.rawPlainMode'),
   );
   // 原文档路径（#47 #8 / ADR-0027）：只有表达式结果根的行带 originPath 字段；计算值（null）无来源。
   // 非表达式视图下整项禁用（文档树的路径就是行自己的 path，用「复制路径」即可）。
@@ -2097,7 +2253,10 @@ function copyFormatOfAct(act: string): CopyFormat | null {
 }
 
 function ctxItems(): HTMLButtonElement[] {
-  return Array.from(ctxMenu.querySelectorAll<HTMLButtonElement>('[data-act]'));
+  // 隐藏项（如非 JSON 节点上的解包入口）不出现在菜单与 dev-hook 可见清单里
+  return Array.from(ctxMenu.querySelectorAll<HTMLButtonElement>('[data-act]')).filter(
+    (item) => !item.hidden,
+  );
 }
 
 /**
@@ -2194,8 +2353,634 @@ function setSelection(path: string | null): void {
   selPath.title = path ?? '';
   // 表达式结果视图：选中行 = 「点一下跳回原文档」，不给编辑暗示（ADR-0018 §1）
   selMeta.textContent = path ? (expression.active ? t('app.sel.hint.expr') : t('app.sel.hint.edit')) : '';
+  // 节点检查器（ADR-0034）：仅选中节点变更 / 当前节点被编辑后请求（树滚动不触发）
+  refreshInspector();
   updateStatus();
 }
+
+/* ---------------- Node Inspector（ADR-0034）：只读单点查询 + 本地语义识别渲染 ---------------- */
+
+type InspectorViewState =
+  | { status: 'idle' }
+  | { status: 'loading'; rootId: string; path: string }
+  | { status: 'ready'; rootId: string; path: string; reply: InspectNodeReply };
+
+let inspectorViewState: InspectorViewState = { status: 'idle' };
+let inspectorSeq = 0;
+let inspectorSignature = '';
+/** 标量含控制换行时的显示形态：渲染换行（默认）/ 转义原文 */
+let inspectorEscaped = false;
+
+/** 检查器查询的根 = 当前显示根（表达式结果视图下为 expr 根，否则为文档根）。 */
+function inspectorRootId(): string | null {
+  return expression.activeRootId() ?? session.rootId;
+}
+
+function inspectorSignatureOf(): string | null {
+  const rootId = inspectorRootId();
+  if (!rootId || !selected) return null;
+  return `${rootId}|${session.docRevision}|${selected}`;
+}
+
+/**
+ * 请求检查器数据：按 seq + rootId/path/签名 丢弃迟到回包；文档版本变化（编辑/撤销/重做）
+ * 会让签名改变从而重取。树滚动与展开/折叠不改变签名，不会发起 inspectNode。
+ */
+function refreshInspector(force = false): void {
+  const signature = inspectorSignatureOf();
+  if (!force && signature === inspectorSignature) return;
+  inspectorSignature = signature ?? '';
+  inspectorEscaped = false;
+  const rootId = inspectorRootId();
+  const path = selected;
+  const seq = ++inspectorSeq;
+  if (!signature || rootId === null || path === null) {
+    inspectorViewState = { status: 'idle' };
+    renderInspector();
+    return;
+  }
+  inspectorViewState = { status: 'loading', rootId, path };
+  renderInspector();
+  void core
+    .inspectNode({ rootId, path, seq })
+    .then((reply) => {
+      if (seq !== inspectorSeq) return; // 迟到回包（更快的新选中已发出）
+      if (reply.rootId !== inspectorRootId() || reply.seq !== seq || reply.path !== selected) return;
+      if (inspectorSignatureOf() !== signature) return; // 编辑 / 切根后的旧版本回包
+      inspectorViewState = { status: 'ready', rootId, path, reply };
+      renderInspector();
+      syncUnpackItem();
+    })
+    .catch(() => {
+      if (seq !== inspectorSeq) return;
+      inspectorViewState = { status: 'idle' };
+      renderInspector();
+      syncUnpackItem();
+    });
+}
+
+/** 该 string 节点被本地识别为可解包 JSON 时返回解包源类型；非 JSON 字符串返回 null。 */
+function inspectorUnpackSource(path: string): 'raw' | 'base64' | null {
+  const state = inspectorViewState;
+  if (state.status !== 'ready') return null;
+  if (state.rootId !== session.rootId || state.path !== path) return null;
+  if (state.reply.recognitions.some((rec) => rec.kind === 'embedded-json')) return 'raw';
+  if (
+    state.reply.recognitions.some(
+      (rec) => rec.kind === 'base64' && rec.embeddedJson !== undefined,
+    )
+  ) {
+    return 'base64';
+  }
+  return null;
+}
+
+/**
+ * 同步树行右键菜单「作为 JSON 打开」项（用户 2026-12-23 反馈）：
+ * 只在选中的 string 节点确实含合法 JSON 对象/数组时显示；识别尚在途时先隐藏，
+ * inspectNode 回包后再补显示；满 8 标签时仍显示但禁用并说明原因。
+ */
+function syncUnpackItem(): void {
+  const item = ctxMenu.querySelector<HTMLButtonElement>('[data-act="unpack-json"]');
+  if (!item) return;
+  const path = ctxPath;
+  if (path === null || ctxKind !== 'string' || inspectorUnpackSource(path) === null) {
+    item.hidden = true;
+    item.disabled = true;
+    item.removeAttribute('title');
+    item.removeAttribute('aria-disabled');
+    return;
+  }
+  item.hidden = false;
+  const full = !canOpenNewTab();
+  item.disabled = full;
+  if (full) {
+    item.title = t('app.tabs.limit', { n: workspace.max });
+    item.setAttribute('aria-disabled', 'true');
+  } else {
+    item.removeAttribute('title');
+    item.removeAttribute('aria-disabled');
+  }
+}
+
+function appendInspectorFoot(host: HTMLElement, text: string): void {
+  const note = document.createElement('span');
+  note.textContent = text;
+  host.append(note);
+}
+
+/** 标量完整文本 / 容器紧凑摘要（≤64KB / ≤4KB 由 Worker 守卫上限）。 */
+function renderInspectValue(reply: InspectNodeReply): void {
+  selValue.hidden = false;
+  selValue.replaceChildren();
+  const value = reply.value;
+  const pre = document.createElement('pre');
+  if (value.form === 'scalar') {
+    const showEscaped = inspectorEscaped && value.hasControlBreaks;
+    pre.textContent = showEscaped ? JSON.stringify(value.text).slice(1, -1) : value.text;
+    if (showEscaped) pre.classList.add('is-escaped');
+    selValue.append(pre);
+    if (value.truncated || value.hasControlBreaks) {
+      const foot = document.createElement('div');
+      foot.className = 'inspector__value-foot';
+      if (value.hasControlBreaks) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'linkbtn';
+        toggle.id = 'selToggleEscape';
+        toggle.textContent = showEscaped ? t('app.ins.rendered') : t('app.ins.escaped');
+        toggle.addEventListener('click', () => {
+          inspectorEscaped = !inspectorEscaped;
+          renderInspector();
+        });
+        foot.append(toggle);
+      }
+      if (value.truncated) {
+        appendInspectorFoot(foot, t('app.ins.truncatedScalar'));
+      }
+      selValue.append(foot);
+    }
+    return;
+  }
+  pre.textContent = value.summary;
+  selValue.append(pre);
+  if (value.truncated) {
+    const foot = document.createElement('div');
+    foot.className = 'inspector__value-foot';
+    appendInspectorFoot(foot, t('app.ins.truncatedContainer'));
+    selValue.append(foot);
+  }
+}
+
+function formatLocalTime(epochMs: number): string {
+  try {
+    return new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(
+      new Date(epochMs),
+    );
+  } catch {
+    return new Date(epochMs).toISOString();
+  }
+}
+
+function formatRelativeTime(epochMs: number): string {
+  try {
+    const diffSec = Math.round((epochMs - Date.now()) / 1000);
+    const abs = Math.abs(diffSec);
+    const rtf = new Intl.RelativeTimeFormat(currentLocale(), { numeric: 'auto' });
+    if (abs < 60) return rtf.format(diffSec, 'second');
+    if (abs < 3600) return rtf.format(Math.round(diffSec / 60), 'minute');
+    if (abs < 86400) return rtf.format(Math.round(diffSec / 3600), 'hour');
+    if (abs < 2592000) return rtf.format(Math.round(diffSec / 86400), 'day');
+    if (abs < 31536000) return rtf.format(Math.round(diffSec / 2592000), 'month');
+    return rtf.format(Math.round(diffSec / 31536000), 'year');
+  } catch {
+    return new Date(epochMs).toISOString();
+  }
+}
+
+function recognitionTextLine(text: string, className = 'recognition__line'): HTMLElement {
+  const node = document.createElement('div');
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+function makeUnpackButton(reply: InspectNodeReply, sourceKind: 'raw' | 'base64'): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'linkbtn';
+  button.textContent = t('app.menu.unpack');
+  const full = !canOpenNewTab();
+  button.disabled = full;
+  if (full) button.title = t('app.tabs.limit', { n: workspace.max });
+  button.addEventListener('click', () => {
+    void unpackNodeToNewTab(reply.rootId, reply.path, sourceKind);
+  });
+  return button;
+}
+
+function buildRecognition(reply: InspectNodeReply, rec: ValueRecognition): HTMLElement {
+  const card = document.createElement('div');
+  card.className = 'recognition';
+  card.dataset.kind = rec.kind;
+  const head = document.createElement('div');
+  head.className = 'recognition__head';
+  const title = document.createElement('span');
+  title.className = 'recognition__title';
+  head.append(title);
+  card.append(head);
+
+  switch (rec.kind) {
+    case 'timestamp': {
+      title.textContent = t(
+        rec.ambiguous ? 'app.rec.tsAmbig' : 'app.rec.ts',
+        { unit: rec.unit },
+      );
+      const utc = new Date(rec.epochMs).toISOString();
+      card.append(
+        recognitionTextLine(
+          t('app.rec.time', {
+            local: formatLocalTime(rec.epochMs),
+            rel: formatRelativeTime(rec.epochMs),
+          }),
+        ),
+        recognitionTextLine(`UTC: ${utc}`),
+      );
+      break;
+    }
+    case 'color': {
+      title.textContent = t('app.rec.color');
+      const swatch = document.createElement('span');
+      swatch.className = 'recognition__swatch';
+      swatch.style.backgroundColor = rec.value;
+      head.append(swatch);
+      const value = document.createElement('div');
+      value.className = 'recognition__value';
+      value.textContent = rec.value;
+      card.append(value);
+      break;
+    }
+    case 'jwt': {
+      const details = document.createElement('details');
+      details.className = 'recognition__details';
+      const summary = document.createElement('summary');
+      summary.className = 'recognition__summary';
+      summary.textContent = t('app.rec.jwt');
+      details.append(summary);
+      const headerLabel = recognitionTextLine('Header', 'recognition__note');
+      const headerPre = document.createElement('pre');
+      headerPre.className = 'recognition__pre';
+      headerPre.textContent = rec.headerText;
+      const payloadLabel = recognitionTextLine('Payload', 'recognition__note');
+      const payloadPre = document.createElement('pre');
+      payloadPre.className = 'recognition__pre';
+      payloadPre.textContent = rec.payloadText;
+      details.append(headerLabel, headerPre, payloadLabel, payloadPre);
+      for (const claim of rec.timestamps) {
+        details.append(
+          recognitionTextLine(
+            `${claim.claim}: ${formatLocalTime(claim.epochMs)} · ${new Date(claim.epochMs).toISOString()}`,
+          ),
+        );
+      }
+      head.remove();
+      card.append(details);
+      break;
+    }
+    case 'base64': {
+      title.textContent = `Base64 · ${formatBytes(rec.byteLength)}`;
+      const pre = document.createElement('pre');
+      pre.className = 'recognition__pre';
+      pre.textContent = rec.text;
+      card.append(pre);
+      if (rec.embeddedJson) {
+        card.append(
+          recognitionTextLine(
+            t(
+              rec.embeddedJson.rootKind === 'array' ? 'app.rec.embeddedArr' : 'app.rec.embeddedObj',
+              { n: rec.embeddedJson.count },
+            ),
+          ),
+        );
+        const actions = document.createElement('div');
+        actions.className = 'recognition__actions';
+        actions.append(makeUnpackButton(reply, 'base64'));
+        card.append(actions);
+      }
+      break;
+    }
+    case 'embedded-json': {
+      title.textContent = t(
+        rec.rootKind === 'array' ? 'app.rec.embeddedArr' : 'app.rec.embeddedObj',
+        { n: rec.count },
+      );
+      const actions = document.createElement('div');
+      actions.className = 'recognition__actions';
+      actions.append(makeUnpackButton(reply, 'raw'));
+      card.append(actions);
+      break;
+    }
+    case 'url': {
+      title.textContent = 'URL';
+      card.append(recognitionTextLine(rec.hostname));
+      const link = document.createElement('button');
+      link.type = 'button';
+      link.className = 'recognition__link';
+      link.textContent = rec.url;
+      link.title = rec.url;
+      link.addEventListener('click', () => requestOpenUrl(rec.url));
+      card.append(link);
+      break;
+    }
+  }
+  return card;
+}
+
+function renderRecognitions(reply: InspectNodeReply): void {
+  selRecognitions.replaceChildren();
+  if (reply.recognitions.length === 0) {
+    selRecognitions.hidden = true;
+    return;
+  }
+  selRecognitions.hidden = false;
+  for (const rec of reply.recognitions) selRecognitions.append(buildRecognition(reply, rec));
+}
+
+function renderBreadcrumbs(levels: readonly { path: string; key: string; kind: JsonKind; index: number; count: number }[], currentPath: string): void {
+  selBreadcrumb.replaceChildren();
+  selBreadcrumb.hidden = levels.length === 0;
+  for (let i = 0; i < levels.length; i++) {
+    const level = levels[i];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `inspector__crumb${i === 0 ? ' inspector__crumb--root' : ''}`;
+    button.dataset.path = level.path;
+    button.title = level.path;
+    button.append(document.createTextNode(level.key));
+    if (i > 0 && level.count > 0) {
+      const pos = document.createElement('span');
+      pos.className = 'inspector__crumb-position';
+      pos.textContent = `[${level.index + 1}/${level.count}]`;
+      button.append(pos);
+    }
+    if (level.path === currentPath) button.setAttribute('aria-current', 'location');
+    button.addEventListener('click', () => {
+      void jumpToPath(level.path);
+    });
+    selBreadcrumb.append(button);
+  }
+}
+
+function renderInspector(): void {
+  const state = inspectorViewState;
+  const rootId = inspectorRootId();
+  selBreadcrumb.replaceChildren();
+  selValue.replaceChildren();
+  selRecognitions.replaceChildren();
+  selValue.hidden = true;
+  selRecognitions.hidden = true;
+
+  if (!selected) {
+    selBreadcrumb.hidden = true;
+    selActions.hidden = true;
+    selMeta.textContent = '';
+    selMeta.title = '';
+    return;
+  }
+
+  const ready =
+    state.status === 'ready' && state.path === selected && state.rootId === rootId
+      ? state
+      : null;
+  if (!ready) {
+    selBreadcrumb.hidden = true;
+    selActions.hidden = false;
+    selCopyValue.disabled = true;
+    selCopyPath.disabled = true;
+    selEdit.disabled = true;
+    selEdit.hidden = expression.active;
+    selMeta.textContent = '';
+    return;
+  }
+
+  const reply = ready.reply;
+  const isNodeContainer = reply.kind === 'object' || reply.kind === 'array';
+  selActions.hidden = false;
+  selCopyValue.disabled = false;
+  selCopyValue.textContent = t(isNodeContainer ? 'app.menu.copySubtree' : 'app.menu.copyValue');
+  selCopyPath.disabled = false;
+  selEdit.disabled = false;
+  // 表达式结果根：编辑入口隐藏（ADR-0034 §2.4 / ADR-0018 §1）
+  selEdit.hidden = expression.active;
+  selMeta.textContent =
+    reply.value.form === 'scalar'
+      ? t('app.ins.metaScalar', {
+          kind: reply.kind,
+          n: reply.value.charLength,
+          bytes: formatBytes(reply.value.byteLength),
+        })
+      : `${reply.kind} · ${formatNumber(reply.count)}`;
+  selMeta.title = '';
+  renderBreadcrumbs(reply.breadcrumb, reply.path);
+  renderInspectValue(reply);
+  renderRecognitions(reply);
+}
+
+selCopyValue.addEventListener('click', () => {
+  if (inspectorViewState.status !== 'ready' || !session.rootId) return;
+  const reply = inspectorViewState.reply;
+  const format: CopyFormat = reply.kind === 'object' || reply.kind === 'array' ? 'subtree' : 'value';
+  void copyNodeToClipboard(reply.path, format);
+});
+
+selCopyPath.addEventListener('click', () => {
+  if (!selected) return;
+  void writeClipboard(selected).then((copied) => {
+    if (copied) showToast(t('app.toast.copyDone', { what: t('app.menu.copyPath') }), 2000, 'success');
+    else showToast(t('app.toast.copyFailedManual'), 4000, 'error');
+  });
+});
+
+selEdit.addEventListener('click', () => {
+  if (selected) void openEditor(selected);
+});
+
+/* ---------------- 外部链接确认弹窗（ADR-0034 §2.3） ---------------- */
+
+let pendingExternalUrl: string | null = null;
+
+const urlConfirmOverlay = createOverlay({
+  root: urlConfirm,
+  backdrop: urlConfirmBackdrop,
+  initialFocus: urlConfirmCancel,
+  onDismiss: () => cancelUrlConfirm(),
+});
+
+function openExternalUrl(url: string): void {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+function requestOpenUrl(url: string): void {
+  if (!settings.get('confirmExternalLink')) {
+    openExternalUrl(url);
+    return;
+  }
+  pendingExternalUrl = url;
+  try {
+    const parsed = new URL(url);
+    urlConfirmHost.textContent = parsed.host || parsed.hostname;
+  } catch {
+    urlConfirmHost.textContent = '';
+  }
+  urlConfirmUrl.textContent = url;
+  urlConfirmDontAsk.checked = false;
+  urlConfirm.hidden = false;
+  urlConfirmOverlay.open();
+}
+
+/** 取消 / Esc / 遮罩：绝不修改 confirmExternalLink 设置（ADR-0034 §2.3）。 */
+function cancelUrlConfirm(): void {
+  if (pendingExternalUrl === null && urlConfirm.hidden) return;
+  pendingExternalUrl = null;
+  urlConfirmOverlay.close();
+  urlConfirm.hidden = true;
+}
+
+function confirmExternalOpen(): void {
+  const url = pendingExternalUrl;
+  if (url === null) return;
+  // 仅「勾选不再提示」+「打开链接」才持久化为 false
+  if (urlConfirmDontAsk.checked) settings.set('confirmExternalLink', false);
+  pendingExternalUrl = null;
+  urlConfirmOverlay.close();
+  urlConfirm.hidden = true;
+  openExternalUrl(url);
+}
+
+urlConfirmCancel.addEventListener('click', cancelUrlConfirm);
+urlConfirmOpen.addEventListener('click', confirmExternalOpen);
+
+/* ---------------- 内嵌 JSON 解包（ADR-0035 §2.2）：节点级 + 场景 A 条 ---------------- */
+
+interface EscapedRootInfo {
+  rootKind: 'object' | 'array';
+  count: number;
+  dismissed: boolean;
+}
+
+/** 场景 A：导入后根为合法 JSON 字符串、内容可解析为对象/数组 → 提供显式解包入口。 */
+const escapedRoots = new Map<string, EscapedRootInfo>();
+
+function detectEscapedRoot(rootId: string): void {
+  void core
+    .inspectNode({ rootId, path: ROOT_PATH, seq: 0 })
+    .then((reply) => {
+      if (reply.rootId !== rootId) return;
+      const rec = reply.recognitions.find((entry) => entry.kind === 'embedded-json');
+      if (!rec || rec.kind !== 'embedded-json') return;
+      if (!escapedRoots.has(rootId)) {
+        escapedRoots.set(rootId, { rootKind: rec.rootKind, count: rec.count, dismissed: false });
+        syncEscapedBar();
+      }
+    })
+    .catch(() => undefined);
+}
+
+function syncEscapedBar(): void {
+  const tab = activeTab();
+  const info = tab ? escapedRoots.get(tab.rootId) : undefined;
+  const show = Boolean(info && !info.dismissed);
+  escapedBar.hidden = !show;
+  if (!show || !tab || !info) {
+    delete escapedBar.dataset.rootId;
+    return;
+  }
+  escapedBar.dataset.rootId = tab.rootId;
+  const full = !canOpenNewTab();
+  escapedNewTab.disabled = full;
+  if (full) escapedNewTab.title = t('app.tabs.limit', { n: workspace.max });
+  else escapedNewTab.removeAttribute('title');
+}
+
+async function unpackNodeToNewTab(
+  rootId: string,
+  path: string,
+  sourceKind: 'raw' | 'base64' = 'raw',
+): Promise<boolean> {
+  if (!canOpenNewTab()) {
+    showToast(t('app.tabs.limit', { n: workspace.max }), 3000, 'error');
+    return false;
+  }
+  try {
+    const reply = await core.unpackNodeJson({ rootId, path, sourceKind });
+    return tabTransition.documentLoaded(reply, 'new-tab');
+  } catch (error) {
+    const coreError = CoreError.from(error);
+    if (coreError.code === 'PARSE' || coreError.code === 'BAD_COMMAND') {
+      showToast(t('app.esc.bad'), 3000, 'error');
+    } else if (coreError.code !== 'NO_ROOT' && coreError.code !== 'CLOSED') {
+      showError(error);
+    }
+    return false;
+  }
+}
+
+/** 场景 A「替换当前解析」：显式解包为新根并替换当前标签（同样是一次用户动作）。 */
+async function escapedReplaceCurrent(): Promise<void> {
+  const tab = activeTab();
+  if (!tab) return;
+  const tabId = tab.id;
+  const rootId = tab.rootId;
+  if (!(await confirmDiscardEdits())) return;
+  try {
+    const reply = await core.unpackNodeJson({ rootId, path: ROOT_PATH, sourceKind: 'raw' });
+    const now = activeTab();
+    if (!now || now.id !== tabId || now.rootId !== rootId) {
+      void core.closeRoot(reply.rootId).catch(() => undefined);
+      return;
+    }
+    tabTransition.documentLoaded(reply, 'replace');
+  } catch (error) {
+    const coreError = CoreError.from(error);
+    if (coreError.code === 'PARSE' || coreError.code === 'BAD_COMMAND') {
+      showToast(t('app.esc.bad'), 3000, 'error');
+    } else {
+      showError(error);
+    }
+  }
+}
+
+escapedClose.addEventListener('click', () => {
+  const tab = activeTab();
+  if (tab) {
+    const info = escapedRoots.get(tab.rootId);
+    if (info) info.dismissed = true;
+  }
+  syncEscapedBar();
+});
+
+escapedNewTab.addEventListener('click', () => {
+  const tab = activeTab();
+  if (tab) void unpackNodeToNewTab(tab.rootId, ROOT_PATH, 'raw');
+});
+
+escapedReplace.addEventListener('click', () => {
+  void escapedReplaceCurrent();
+});
+
+/* ---------------- 表达式结果物化为独立标签（ADR-0036 §2.2） ---------------- */
+
+async function promoteExprResult(): Promise<void> {
+  const exprRootId = expression.activeRootId();
+  if (!exprRootId) return;
+  if (!canOpenNewTab()) {
+    showToast(t('app.tabs.limit', { n: workspace.max }), 3000, 'error');
+    return;
+  }
+  try {
+    const reply = await core.promoteExprRoot({ exprRootId });
+    tabTransition.documentLoaded(reply, 'new-tab');
+  } catch (error) {
+    const coreError = CoreError.from(error);
+    if (coreError.code !== 'NO_ROOT' && coreError.code !== 'CLOSED') showError(error);
+  }
+}
+
+expressionBar.onPromote(() => {
+  void promoteExprResult();
+});
+
+/** 工作区变化（标签数 / 活动标签）→ 依赖「能否再开新标签」的按钮与提示同步刷新。 */
+function syncWorkspaceDerivedUi(): void {
+  const canAdd = canOpenNewTab();
+  expressionBar.setPromoteEnabled(canAdd, t('app.tabs.limit', { n: workspace.max }));
+  renderInspector();
+  syncUnpackItem();
+  syncEscapedBar();
+}
+
+workspace.subscribe(() => syncWorkspaceDerivedUi());
+syncWorkspaceDerivedUi();
 
 /* ---------------- search ---------------- */
 
@@ -2502,8 +3287,8 @@ window.addEventListener('keydown', (event: KeyboardEvent) => {
     if (!session.rootId) return;
     event.preventDefault();
     onboarding.userImportStarted();
-    if (event.shiftKey) importLayer.openNewTab();
-    else importLayer.open();
+    if (event.shiftKey) void importLayer.openNewTab();
+    else void importLayer.open();
     return;
   }
   if (event.key === 'Escape' && session.rootId && importLayer.isOpen() && importLayer.mode() !== 'initial') {
@@ -2756,6 +3541,7 @@ function renderRawChrome(): void {
   const notes: string[] = [];
   if (info.damaged) notes.push(t('app.raw.notice.plain'));
   else if (info.mode === 'pretty') notes.push(t('app.raw.notice.pretty'));
+  if (meta?.format === 'ndjson') notes.push(t('app.nd.rawNotice'));
   if (editState.dirty) notes.push(t('app.raw.notice.clean'));
   rawNotice.textContent = notes.join(' · ');
   if (notes.length > 0) rawNotice.title = notes.join('\n');
@@ -3039,6 +3825,7 @@ function rerenderChrome(): void {
   about.refreshLocale();
   // 入口层：状态机出 view（key 不是文案），adapter 重画即完成本地化（ADR-0026 §3）
   importLayer.relabel();
+  syncWorkspaceDerivedUi();
 }
 
 function updateStatus(): void {
@@ -3047,7 +3834,16 @@ function updateStatus(): void {
     statusSize.textContent = '—';
     statusPath.textContent = '';
     statusState.textContent = t('app.status.readonly');
+    statusFormat.hidden = true;
+    statusFormat.textContent = '';
     return;
+  }
+  if (meta.format === 'ndjson' && typeof meta.ndjsonLines === 'number') {
+    statusFormat.textContent = t('app.nd.status', { n: meta.ndjsonLines });
+    statusFormat.hidden = false;
+  } else {
+    statusFormat.hidden = true;
+    statusFormat.textContent = '';
   }
   if (locateBusy) {
     statusRows.textContent = t('app.status.locating');
@@ -3361,7 +4157,7 @@ function buildDevHookDeps(): DevHookDeps {
           tabTransition.switchTab(id);
         },
         closeTab: async (id) => {
-          tabTransition.closeTab(id, { force: true });
+          await tabTransition.closeTab(id, { force: true });
         },
       },
     },
@@ -3584,13 +4380,17 @@ const tabTransition = new TabTransition({
       showToast(t('app.tabs.limitNoOpen', { n: workspace.max }), 3000, 'error');
     },
   },
-  confirmClose(tab) {
-    return (
-      !tab.runtime.editState.dirty ||
-      window.confirm(t('app.confirm.closeTab', { name: tab.name }))
-    );
+  async confirmClose(tab) {
+    if (!tab.runtime.editState.dirty) return true;
+    return confirmDialog.confirm({
+      title: t('app.confirm.ok'),
+      message: t('app.confirm.closeTab', { name: tab.name }),
+      confirmLabel: t('app.confirm.ok'),
+      cancelLabel: t('app.edit.cancel'),
+    });
   },
   releaseRoot(rootId) {
+    escapedRoots.delete(rootId);
     void core.closeRoot(rootId).catch(() => undefined);
   },
 });

@@ -12,6 +12,7 @@ import type {
   ExprLocateReply,
   FidelityReport,
   Hit,
+  InspectNodeReply,
   JsonKind,
   MapTrail,
   OutlineReply,
@@ -40,6 +41,8 @@ export interface LoadOptions {
   repair?: boolean;
   /** false = 关闭小文档自适应展开（一律默认折叠） */
   adaptiveExpand?: boolean;
+  /** 导入层场景 B（ADR-0035 §2.2）：把全文视作转义 JSON 字符串内容解包后解析（显式触发） */
+  unescape?: boolean;
 }
 
 export type Command =
@@ -71,8 +74,14 @@ export type Command =
   | { t: 'redo'; rootId: RootId }
   | { t: 'reset'; rootId: RootId }
   /* 导出（ADR-0022 §2）：indent 0 = 紧凑；escapeUnicode = 非 ASCII → \uXXXX（默认关） */
-  | { t: 'exportDoc'; rootId: RootId; indent?: number; escapeUnicode?: boolean }
+  | { t: 'exportDoc'; rootId: RootId; indent?: number; escapeUnicode?: boolean; format?: 'json' | 'ndjson' }
   | { t: 'getTrail'; rootId: RootId; path: Path | null }
+  /* 节点检查器（ADR-0034 §2.1）：只读单点查询，不推任何版本 */
+  | { t: 'inspectNode'; rootId: RootId; path: Path; seq: number }
+  /* 内嵌转义 JSON 解包（ADR-0035 §2.2）：成功返回新分配的独立 doc:M 根（LoadReply） */
+  | { t: 'unpackNodeJson'; rootId: RootId; path: Path; sourceKind?: 'raw' | 'base64'; name?: string }
+  /* 表达式结果物化为独立 doc:M 标签（ADR-0036 §2.2）：先做 20MB 守卫，序列化后重新解析 */
+  | { t: 'promoteExprRoot'; exprRootId: RootId; name?: string }
   | { t: 'profile'; rootId: RootId }
   | { t: 'stats'; rootId: RootId }
   /* 大纲面板（ADR-0013）：按容器分页取子项；只读、不推任何版本 */
@@ -155,6 +164,8 @@ export interface EditReply {
 export interface ExportReply {
   text: string;
   bytes: number;
+  /** 实际输出格式（ADR-0035 §2.4）：仅 NDJSON 时回 'ndjson'；缺省 = 标准 JSON */
+  format?: 'ndjson';
 }
 
 export interface ExpandReply {
@@ -250,6 +261,9 @@ export interface ReplyByKind {
   reset: EditReply;
   exportDoc: ExportReply;
   getTrail: TrailReply;
+  inspectNode: InspectNodeReply;
+  unpackNodeJson: LoadReply;
+  promoteExprRoot: LoadReply;
   profile: DocumentProfile;
   stats: StatsReply;
   outline: OutlineReply;

@@ -4,7 +4,7 @@
     "description": "Extension name (brand name, not translated per ADR-0026 §5)."
   },
   "extDesc": {
-    "message": "Local read-only JSON viewer: worker-resident documents, fixed-height row virtualization, search and temporary edits.",
+    "message": "Local read-only JSON viewer for large files: worker-resident parsing, search, node inspector, NDJSON and temporary edits.",
     "description": "Extension description shown in the Chrome Web Store / extensions page."
   },
   "menuView": {

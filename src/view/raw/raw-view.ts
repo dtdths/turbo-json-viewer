@@ -28,6 +28,8 @@ export interface RawViewOptions {
    * 未提供时不显示按钮（plain 模式同理）。
    */
   onLocate?(line: number): void;
+  /** 双向定位当前是否可用（ADR-0035：NDJSON 首版禁用）；返回 false 时不显示行尾按钮。 */
+  canLocate?(): boolean;
   /** 行右键（#30）：参数 = 1-based 绝对行号 + 屏幕坐标；未提供则不拦系统菜单。 */
   onContextMenu?(line: number, x: number, y: number): void;
 }
@@ -211,7 +213,10 @@ export class RawView {
 
     const highlight = snapshot.mode !== 'plain';
     // 双向定位只在「解析成功」的原文上有意义：plain（修复文档）不显示按钮
-    const canLocate = this.opts.onLocate !== undefined && snapshot.mode !== 'plain';
+    const canLocate =
+      this.opts.onLocate !== undefined &&
+      snapshot.mode !== 'plain' &&
+      (this.opts.canLocate?.() ?? true);
     const lines = snapshot.lines;
     for (let i = 0; i < lines.length; i++) {
       const slot = this.slots[i] ?? this.allocSlot();

@@ -17,7 +17,7 @@
  * - 正则字面量 → `['RegExpLiteral']`；BigInt 字面量（`123n`）自 ADR-0020 起允许（不再拒绝）。
  */
 
-/** 数组只读方法 15（#14 §1.1：变异方法 push/sort/splice/pop/reverse 一律不进）。 */
+/** 数组只读方法 20（#14 §1.1：变异方法 push/sort/splice/pop/reverse 一律不进；Slice 4 增补 5 个非变异方法）。 */
 export const ARRAY_METHODS: readonly string[] = [
   'map',
   'filter',
@@ -34,14 +34,29 @@ export const ARRAY_METHODS: readonly string[] = [
   'flat',
   'at',
   'reduce',
+  'flatMap',
+  'toSorted',
+  'toReversed',
+  'findLast',
+  'findLastIndex',
 ];
 
 /**
  * 数组**单参数回调**方法（回调参数 = 元素）：只用于补全的回调参数绑定（ADR-0025 修订 2026-11-13）。
  * 必须是 `ARRAY_METHODS` 的**子集**（单测钉住，避免「补全给了却执行报错」）；不含 `reduce`
- * （累加器语义）与引擎不支持的 `forEach` / `flatMap`。
+ * （累加器语义）与引擎不支持的 `forEach`；Slice 4 起含 `flatMap` / `findLast` / `findLastIndex`。
  */
-export const ELEMENT_CALLBACK_METHODS: readonly string[] = ['map', 'filter', 'find', 'findIndex', 'some', 'every'];
+export const ELEMENT_CALLBACK_METHODS: readonly string[] = [
+  'map',
+  'filter',
+  'find',
+  'findIndex',
+  'some',
+  'every',
+  'flatMap',
+  'findLast',
+  'findLastIndex',
+];
 
 /** 字符串只读方法 12（#3 §5.2；无正则参数 → 无 ReDoS 面）。`length` 是属性，另列。 */
 export const STRING_METHODS: readonly string[] = [
@@ -75,13 +90,19 @@ export const MATH_MEMBERS: readonly string[] = [
 ];
 
 /**
- * 全局命名白名单 7（标识符解析时**优先于文档根 own property**：`Math` 永远是 Math）。
- * 其中可调用：`Number/String/Boolean(...)`；命名空间成员：`Math.* / Array.isArray / JSON.parse|stringify`。
+ * `Object` 命名空间成员 4（ADR-0036 §2.1）：只读静态方法；建键走 `Object.defineProperty`。
+ */
+export const OBJECT_MEMBERS: readonly string[] = ['keys', 'values', 'entries', 'fromEntries'];
+
+/**
+ * 全局命名白名单 8（标识符解析时**优先于文档根 own property**：`Math` 永远是 Math）。
+ * 其中可调用：`Number/String/Boolean(...)`；命名空间成员：`Math.* / Array.isArray / JSON.parse|stringify / Object.*`。
  */
 export const GLOBAL_NAMES: readonly string[] = [
   'Math',
   'Array',
   'JSON',
+  'Object',
   'Number',
   'String',
   'Boolean',
@@ -94,6 +115,7 @@ export const LENGTH_PROP = 'length';
 const arraySet: ReadonlySet<string> = new Set(ARRAY_METHODS);
 const stringSet: ReadonlySet<string> = new Set(STRING_METHODS);
 const mathSet: ReadonlySet<string> = new Set(MATH_MEMBERS);
+const objectSet: ReadonlySet<string> = new Set(OBJECT_MEMBERS);
 const globalSet: ReadonlySet<string> = new Set(GLOBAL_NAMES);
 
 export function isArrayMethod(name: string): boolean {
@@ -108,7 +130,11 @@ export function isMathMember(name: string): boolean {
   return mathSet.has(name);
 }
 
-/** 是否全局白名单名（Math / Array / JSON / Number / String / Boolean / undefined）。 */
+export function isObjectMember(name: string): boolean {
+  return objectSet.has(name);
+}
+
+/** 是否全局白名单名（Math / Array / JSON / Object / Number / String / Boolean / undefined）。 */
 export function isGlobalName(name: string): boolean {
   return globalSet.has(name);
 }

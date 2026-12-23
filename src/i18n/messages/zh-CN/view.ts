@@ -258,4 +258,7 @@ export const view: Record<keyof ViewMessages, Message> = {
   'view.about.newBadge': '新版本',
   'view.about.whatsNewTitle': 'v{version} 更新说明',
   'view.about.footerGotIt': '知道了',
+  /* ---------------- 设置：外部链接确认（ADR-0034 §2.3） ---------------- */
+  'view.set.confirmLink': '打开外部链接前确认',
+  'view.set.confirmLinkHint': '关闭后链接直接打开',
 };

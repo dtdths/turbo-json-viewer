@@ -71,9 +71,11 @@ export interface ImportLayerActions {
   /** 精简确认层选定落点后真正执行导入。 */
   onImport(payload: PendingImport, target: ImportTarget): void;
   /** 替换前确认「丢弃临时修改」；false = 用户取消。 */
-  confirmDiscard(): boolean;
+  confirmDiscard(): boolean | Promise<boolean>;
   /** 显式请求新标签但满 8（app 弹 toast）。 */
   onLimitDenied(): void;
+  /** 转义 JSON 场景 B（ADR-0035 §2.2）：用户显式点击「反转义并导入」。 */
+  onUnescape?(): void;
 }
 
 export interface ImportLayerDeps {
@@ -128,30 +130,30 @@ export class ImportLayer {
    * 打开完整导入层（⌘O / 导入按钮）。返回是否真的打开。
    * 满 8 的显式拒绝与「丢弃临时修改」确认在这里翻成 app 动作后重试。
    */
-  open(target?: ImportTarget): boolean {
+  async open(target?: ImportTarget): Promise<boolean> {
     const ctx = this.env.context();
     const result = this.state.open(ctx, target);
     return this.applyOpenResult(result, ctx, target);
   }
 
   /** 「新标签」入口（标签条 `＋` / ⌘⇧O / 标签条空白拖放）。 */
-  openNewTab(): void {
+  async openNewTab(): Promise<void> {
     const ctx = this.env.context();
-    this.applyOpenResult(this.state.openNewTab(ctx), ctx, undefined);
+    await this.applyOpenResult(this.state.openNewTab(ctx), ctx, undefined);
   }
 
   /** 打开精简确认层（拖入文档正文 / 文档视图内 ⌘V；#47 #2）。 */
-  openPending(entry: PendingImport): void {
+  async openPending(entry: PendingImport): Promise<void> {
     const ctx = this.env.context();
-    this.applyOpenResult(this.state.openPending(ctx, entry), ctx, undefined);
+    await this.applyOpenResult(this.state.openPending(ctx, entry), ctx, undefined);
   }
 
   /** 精简确认层里选定落点（两个按钮）：替换前过丢弃确认。 */
-  choose(target: ImportTarget): void {
+  async choose(target: ImportTarget): Promise<void> {
     const ctx = this.env.context();
     let result = this.state.choose(target, ctx);
     if (result.kind === 'needs-discard-confirm') {
-      if (!this.actions.confirmDiscard()) return;
+      if (!(await this.actions.confirmDiscard())) return;
       result = this.state.choose(target, ctx, true);
     }
     if (result.kind === 'import') this.actions.onImport(result.payload, result.target);
@@ -191,17 +193,17 @@ export class ImportLayer {
 
   /* ------------------------------ 内部：打开结果 / 动效 ------------------------------ */
 
-  private applyOpenResult(
+  private async applyOpenResult(
     result: OpenResult,
     ctx: LayerContext,
     target: ImportTarget | undefined,
-  ): boolean {
+  ): Promise<boolean> {
     switch (result.kind) {
       case 'denied-limit':
         this.actions.onLimitDenied();
         return false;
       case 'needs-discard-confirm':
-        if (!this.actions.confirmDiscard()) return false;
+        if (!(await this.actions.confirmDiscard())) return false;
         return this.applyOpenResult(this.state.open(ctx, target, true), ctx, target);
       case 'opened':
         this.render(result.view);
@@ -335,8 +337,23 @@ export class ImportLayer {
       : '';
     dom.pendingReplace.disabled = view.busy;
     const message = view.error ? env.formatError(view.error) : '';
-    dom.error.textContent = message;
-    dom.error.hidden = !message;
+    if (!message) {
+      dom.error.replaceChildren();
+      dom.error.hidden = true;
+    } else if (view.unescapeCandidate && this.actions.onUnescape) {
+      const text = document.createElement('span');
+      text.textContent = message;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn empty__unescape';
+      button.textContent = env.t('app.esc.btn');
+      button.addEventListener('click', () => this.actions.onUnescape?.());
+      dom.error.replaceChildren(text, button);
+      dom.error.hidden = false;
+    } else {
+      dom.error.replaceChildren(document.createTextNode(message));
+      dom.error.hidden = false;
+    }
     // 对话框语义只在 replace / new-tab / pending 三形态挂（initial = 普通空态）
     if (view.closeVisible) {
       dom.root.setAttribute('role', 'dialog');
@@ -366,8 +383,12 @@ export class ImportLayer {
       );
       if (view) this.render(view);
     });
-    dom.pendingNewTab.addEventListener('click', () => this.choose('new-tab'));
-    dom.pendingReplace.addEventListener('click', () => this.choose('replace'));
+    dom.pendingNewTab.addEventListener('click', () => {
+      void this.choose('new-tab');
+    });
+    dom.pendingReplace.addEventListener('click', () => {
+      void this.choose('replace');
+    });
     // 出场收尾：淡出播完立即落 is-hidden（计时器只是兜底：后台标签页节流 / animation: none）。
     // 只认出场自己的关键帧：入场 animationend 不能把刚挂上的 `.is-leaving` 收掉。
     dom.root.addEventListener('animationend', (event: AnimationEvent) => {

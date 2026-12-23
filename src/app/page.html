@@ -86,7 +86,7 @@
       <button class="iconbtn" type="button" id="railToggle" aria-pressed="true" title="Right workspace" aria-label="Collapse right workspace" data-i18n-attr="title:app.rail.toggle,aria-label:app.rail.collapse">
         <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 3.4v9.2" stroke="currentColor" stroke-width="1.2" opacity=".6"/></svg>
       </button>
-      <input type="file" id="fileInput" accept=".json,.ndjson,application/json" hidden>
+      <input type="file" id="fileInput" accept=".json,.ndjson,.jsonl,application/json" hidden>
     </header>
 
     <!-- 文档标签条（#18 / ADR-0009 §1、direction.md §11）：32px 最简条，仅 ≥2 个文档时显示；
@@ -134,6 +134,18 @@
       </button>
     </div>
 
+    <!-- 内嵌转义 JSON 场景 A 提示条（ADR-0035 §2.2）：顶层合法 JSON 字符串仍按根=string 打开，
+          只有用户显式点「在新标签解析 / 替换当前解析」才解包（绝不静默去引号） -->
+    <div class="noticebar escapedbar" id="escapedBar" role="status" aria-live="polite" hidden>
+      <svg class="noticebar__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2 14.2 13.4H1.8Z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11.6v.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      <span class="noticebar__text" id="escapedBarText" data-i18n="app.esc.text">Escaped JSON detected.</span>
+      <button class="linkbtn noticebar__action" type="button" id="escapedNewTab" data-i18n="app.esc.new">Parse in new tab</button>
+      <button class="linkbtn noticebar__action" type="button" id="escapedReplace" data-i18n="app.esc.replace">Replace current</button>
+      <button class="iconbtn noticebar__close" type="button" id="escapedClose" aria-label="Close notice" data-i18n-attr="aria-label:app.esc.close">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
     <main class="workbench">
       <aside class="side side--left" id="leftPanel" aria-label="Left panel" data-i18n-attr="aria-label:app.side.left.label">
         <div class="side__head">
@@ -156,6 +168,7 @@
           <svg class="noticebar__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.7 3.6c-1.3 0-1.9.8-1.9 2v1.5c0 .8-.5 1.3-1.3 1.4.8.1 1.3.6 1.3 1.4v1.5c0 1.2.6 2 1.9 2M10.3 3.6c1.3 0 1.9.8 1.9 2v1.5c0 .8.5 1.3 1.3 1.4-.8.1-1.3.6-1.3 1.4v1.5c0 1.2-.6 2-1.9 2" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
           <span class="noticebar__text" id="exprBarText">—</span>
           <button class="linkbtn noticebar__action" type="button" id="exprBarRerun" data-i18n="app.exprbar.rerun" hidden>Run again</button>
+          <button class="linkbtn noticebar__action" type="button" id="exprBarPromote" data-i18n="app.url.open">Open in new tab</button>
           <button class="linkbtn noticebar__action" type="button" id="exprBarBack" data-i18n="app.exprbar.back">Back to document tree</button>
           <button class="iconbtn noticebar__close" type="button" id="exprBarClose" aria-label="Close result bar" data-i18n-attr="aria-label:app.exprbar.close">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.6 4.6 6.8 6.8M11.4 4.6l-6.8 6.8" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
@@ -188,8 +201,16 @@
         <div class="rail__body">
           <section class="module">
             <header class="module__head"><span class="module__title" data-i18n="app.rail.selection.title">Selected node</span><span class="module__meta" data-i18n="app.rail.selection.meta">Read-only</span></header>
+            <nav class="inspector__crumbs" id="selBreadcrumb" aria-label="Path breadcrumb" data-i18n-attr="aria-label:app.ins.crumbLabel"></nav>
             <code class="sel__path" id="selPath">—</code>
             <div class="sel__meta" id="selMeta"></div>
+            <div class="inspector__actions" id="selActions" hidden>
+              <button class="linkbtn" type="button" id="selCopyValue" data-i18n="app.menu.copyValue">Copy raw value</button>
+              <button class="linkbtn" type="button" id="selCopyPath" data-i18n="app.menu.copyPath">Copy path</button>
+              <button class="linkbtn" type="button" id="selEdit" data-i18n="app.edit.title">Edit node JSON</button>
+            </div>
+            <div class="sel__value" id="selValue" hidden></div>
+            <div class="sel__recognitions" id="selRecognitions" hidden></div>
           </section>
           <!-- JSON 地图占位（#17 / ADR-0007，v1.1）：
                用户 2026-11-16 决定地图形态尚未定稿（#42 待设计），页面里先隐藏占位；
@@ -210,6 +231,7 @@
     <footer class="statusbar">
       <span class="status__item" id="statusRows">No document open</span>
       <span class="status__sep" aria-hidden="true"></span>
+      <span class="status__item" id="statusFormat" hidden></span>
       <span class="status__item" id="statusSize">—</span>
       <span class="status__spacer"></span>
       <span class="status__path" id="statusPath"></span>
@@ -319,6 +341,7 @@
   <button class="ctxmenu__item" type="button" role="menuitem" data-act="copy-origin-path"><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.copyOriginPath">Copy original path</span></button>
   <button class="ctxmenu__item" type="button" role="menuitem" data-act="copy-value"><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.copyValue">Copy raw value</span></button>
   <button class="ctxmenu__item" type="button" role="menuitem" data-act="copy-key"><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.copyKey">Copy key</span></button>
+  <button class="ctxmenu__item" type="button" role="menuitem" data-act="unpack-json" hidden><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.unpack">Open as JSON</span></button>
   <div class="ctxmenu__sep" role="separator"></div>
   <button class="ctxmenu__item" type="button" role="menuitem" data-act="expand-subtree"><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.expandSubtree">Expand entire subtree</span></button>
   <button class="ctxmenu__item" type="button" role="menuitem" data-act="collapse-subtree"><span class="ctxmenu__lead" aria-hidden="true"></span><span data-i18n="app.menu.collapseSubtree">Collapse entire subtree</span></button>
@@ -341,6 +364,43 @@
 <div class="ctxmenu exportmenu" id="exportMenu" role="menu" aria-label="Export method" data-i18n-attr="aria-label:app.menu.export" hidden>
   <button class="ctxmenu__item exportmenu__item" type="button" role="menuitemradio" aria-checked="true" data-export-mode="file"><span class="ctxmenu__lead exportmenu__check" aria-hidden="true"></span><span data-i18n="app.export.mode.file">Export JSON file</span></button>
   <button class="ctxmenu__item exportmenu__item" type="button" role="menuitemradio" aria-checked="false" data-export-mode="clipboard"><span class="ctxmenu__lead exportmenu__check" aria-hidden="true"></span><span data-i18n="app.export.mode.clipboard">Copy JSON to clipboard</span></button>
+  <button class="ctxmenu__item exportmenu__item" type="button" role="menuitem" id="exportNdjsonJson" data-export-format="json" hidden><span class="ctxmenu__lead exportmenu__check" aria-hidden="true"></span><span data-i18n="app.nd.exportJson">Export JSON array (.json)</span></button>
+</div>
+
+<!-- 外部链接确认弹窗（ADR-0034 §2.3）：复用 view/overlay 的栈 / Esc / 遮罩 / 焦点陷阱；
+     仅勾选「不再提示」并点击「在新标签打开」后才把 confirmExternalLink 持久化为 false -->
+<div class="modal" id="urlConfirm" role="dialog" aria-labelledby="urlConfirmTitle" hidden>
+  <div class="modal__backdrop" id="urlConfirmBackdrop"></div>
+  <div class="modal__panel modal__panel--confirm">
+    <header class="modal__head">
+      <h2 class="modal__title" id="urlConfirmTitle" data-i18n="app.url.title">Open link?</h2>
+    </header>
+    <p class="urlconfirm__warning" data-i18n="app.url.warn">Opens outside Turbo JSON Viewer in a new tab; the viewer makes no requests.</p>
+    <div class="urlconfirm__origin"><span class="urlconfirm__label" data-i18n="app.url.host">Host</span><code id="urlConfirmHost"></code></div>
+    <div class="urlconfirm__origin"><span class="urlconfirm__label" data-i18n="app.url.full">Full URL</span><code id="urlConfirmUrl"></code></div>
+    <label class="urlconfirm__check"><input type="checkbox" id="urlConfirmDontAsk"><span data-i18n="app.url.dontAsk">Don't ask again</span></label>
+    <footer class="modal__foot">
+      <span class="modal__spacer"></span>
+      <button class="btn" type="button" id="urlConfirmCancel" data-i18n="app.edit.cancel">Cancel</button>
+      <button class="btn btn--primary" type="button" id="urlConfirmOpen" data-i18n="app.url.open">Open in new tab</button>
+    </footer>
+  </div>
+</div>
+
+<!-- 统一确认弹窗（view/confirm-dialog）：替代 window.confirm；文案/按钮由 app 按当前语言填充 -->
+<div class="modal" id="confirmDialog" role="dialog" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" hidden>
+  <div class="modal__backdrop" id="confirmBackdrop"></div>
+  <div class="modal__panel modal__panel--confirm">
+    <header class="modal__head">
+      <h2 class="modal__title" id="confirmTitle">Please confirm</h2>
+    </header>
+    <p class="confirm__message" id="confirmMessage"></p>
+    <footer class="modal__foot">
+      <span class="modal__spacer"></span>
+      <button class="btn" type="button" id="confirmCancel">Cancel</button>
+      <button class="btn btn--primary" type="button" id="confirmOk">Confirm</button>
+    </footer>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status" hidden></div>

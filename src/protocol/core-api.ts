@@ -32,6 +32,7 @@ import type {
   EvalReply,
   ExprBudgetLevel,
   ExprLocateReply,
+  InspectNodeReply,
   OutlineReply,
   Path,
   RawLocateReply,
@@ -169,7 +170,23 @@ export interface CoreApi {
    * 导出当前值图 JSON（Worker stringify，-edited 下载；不受编辑器 5MB 限制）。
    * `indent` 0 = 紧凑；`escapeUnicode` = 非 ASCII → `\uXXXX`（默认关，ADR-0022）。
    */
-  exportDoc(rootId: RootId, indent?: number, escapeUnicode?: boolean): Promise<ExportReply>;
+  exportDoc(
+    rootId: RootId,
+    indent?: number,
+    escapeUnicode?: boolean,
+    format?: 'json' | 'ndjson',
+  ): Promise<ExportReply>;
+  /** 节点检查器（ADR-0034 §2.1）：只读单点查询，不推版本。 */
+  inspectNode(req: { rootId: RootId; path: Path; seq: number }): Promise<InspectNodeReply>;
+  /** 内嵌转义 JSON 解包（ADR-0035 §2.2）：成功返回新分配的独立 doc:M 根。 */
+  unpackNodeJson(req: {
+    rootId: RootId;
+    path: Path;
+    sourceKind?: 'raw' | 'base64';
+    name?: string;
+  }): Promise<LoadReply>;
+  /** 表达式结果物化为独立 doc:M 标签（ADR-0036 §2.2）。 */
+  promoteExprRoot(req: { exprRootId: RootId; name?: string }): Promise<LoadReply>;
 
   /* -------------------- 原始文本视图（ADR-0003 修订） -------------------- */
   /** 原文行索引元信息；首调惰性构建索引（幂等），只读、不推版本。 */
@@ -245,7 +262,11 @@ export function commandCore(send: Sender, subscribe?: (fn: (e: CoreEvent) => voi
     undo: (rootId) => send({ t: 'undo', rootId }),
     redo: (rootId) => send({ t: 'redo', rootId }),
     reset: (rootId) => send({ t: 'reset', rootId }),
-    exportDoc: (rootId, indent, escapeUnicode) => send({ t: 'exportDoc', rootId, indent, escapeUnicode }),
+    exportDoc: (rootId, indent, escapeUnicode, format) =>
+      send({ t: 'exportDoc', rootId, indent, escapeUnicode, format }),
+    inspectNode: (req) => send({ t: 'inspectNode', ...req }),
+    unpackNodeJson: (req) => send({ t: 'unpackNodeJson', ...req }),
+    promoteExprRoot: (req) => send({ t: 'promoteExprRoot', ...req }),
     rawOpen: (req) => send({ t: 'rawOpen', ...req }),
     rawWindow: (req) => send({ t: 'rawWindow', ...req }),
     rawLocate: (req) => send({ t: 'rawLocate', ...req }),

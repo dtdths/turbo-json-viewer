@@ -74,7 +74,7 @@ export interface TabTransitionDeps {
   participants: readonly TabTransitionParticipant[];
   shell: TabTransitionShell;
   /** 未保存修改确认（force 时绕过）；返回 false 时不得产生任何转换副作用。 */
-  confirmClose(tab: TabState): boolean;
+  confirmClose(tab: TabState): boolean | Promise<boolean>;
   /** closeRoot 释放（fire-and-forget；失败不影响转换）。 */
   releaseRoot(rootId: string): void;
 }
@@ -109,11 +109,11 @@ export class TabTransition {
    * 关闭标签。主动关闭先离开旧标签（不存档——标签即将消失），然后移除、通知、释放根；
    * 关到空态走 empty 阶段，关的是活动标签且还有标签则恢复相邻标签；关非活动标签不触发视图转换。
    */
-  closeTab(tabId: string, opts: { force?: boolean } = {}): CloseTabResult {
+  async closeTab(tabId: string, opts: { force?: boolean } = {}): Promise<CloseTabResult> {
     const w = this.d.workspace;
     const tab = w.get(tabId);
     if (!tab) return 'missing';
-    if (!opts.force && !this.d.confirmClose(tab)) return 'declined';
+    if (!opts.force && !(await this.d.confirmClose(tab))) return 'declined';
 
     const wasActive = w.activeId === tabId;
     if (wasActive) this.run('leave', { tab, kind: 'close' });

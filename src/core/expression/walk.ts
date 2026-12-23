@@ -23,7 +23,7 @@ import { appendIndex, appendKey } from '../../shared/path';
 import { analyzeNumberLiteral, isJsonNumberLiteral } from '../number-literal';
 import { parseLossless, serializeLossless } from '../lossless-json';
 import type { EvalBudget, EvalOrigins, EvalOutcome, EvaluateOptions } from './types';
-import { isArrayMethod, isMathMember, isStringMethod, LENGTH_PROP } from './whitelist';
+import { isArrayMethod, isMathMember, isObjectMember, isStringMethod, LENGTH_PROP } from './whitelist';
 import { nodeLocation } from './validate';
 
 type AstNode = { type: string } & Record<string, unknown>;
@@ -40,7 +40,7 @@ const SHORT_EV: Ev = { v: SHORT, p: null };
 
 interface Namespace {
   readonly kind: 'namespace';
-  readonly name: 'Math' | 'Array' | 'JSON';
+  readonly name: 'Math' | 'Array' | 'JSON' | 'Object';
 }
 interface Converter {
   readonly kind: 'converter';
@@ -59,6 +59,7 @@ interface Closure {
 const MATH_NS: Namespace = { kind: 'namespace', name: 'Math' };
 const ARRAY_NS: Namespace = { kind: 'namespace', name: 'Array' };
 const JSON_NS: Namespace = { kind: 'namespace', name: 'JSON' };
+const OBJECT_NS: Namespace = { kind: 'namespace', name: 'Object' };
 const NUMBER_CTOR: Converter = { kind: 'converter', name: 'Number' };
 const STRING_CTOR: Converter = { kind: 'converter', name: 'String' };
 const BOOLEAN_CTOR: Converter = { kind: 'converter', name: 'Boolean' };
@@ -257,7 +258,11 @@ function capFinalContainer(
       const top: Record<string, string | null> = {};
       for (const key of keys.slice(0, cap)) {
         defineOwn(out, key, value[key]);
-        top[key] = root.p !== null ? appendKey(root.p, key) : kids && Object.hasOwn(kids, key) ? (kids[key] as string | null) : null;
+        defineOwn(
+          top,
+          key,
+          root.p !== null ? appendKey(root.p, key) : kids && Object.hasOwn(kids, key) ? (kids[key] as string | null) : null,
+        );
       }
       machine.truncated = true;
       return { value: out, top };
@@ -383,13 +388,13 @@ function appendCapped(
   kids.push(path);
 }
 
-/** 安全地定义 own property（`__proto__` 键不能走普通赋值，否则会改原型）。 */
+/**
+ * 安全地定义 own data property：**一律**走 `Object.defineProperty`（ADR-0036 §2.1）。
+ * 普通赋值会让 `__proto__` 改原型、也会命中 `Object.prototype` 上被污染的 setter；defineProperty
+ * 只建 own data 属性、不触发 setter，`constructor` / `prototype` 同样只是普通 own 键。
+ */
 function defineOwn(target: Record<string, unknown>, key: string, value: unknown): void {
-  if (key === '__proto__') {
-    Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-  } else {
-    target[key] = value;
-  }
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /* ------------------------------- 节点消费工具 ------------------------------- */
@@ -437,7 +442,8 @@ function namespaceMember(node: AstNode, ns: Namespace, name: string): Ev {
   let allowed = false;
   if (ns.name === 'Math') allowed = isMathMember(name);
   else if (ns.name === 'Array') allowed = name === 'isArray';
-  else allowed = name === 'parse' || name === 'stringify';
+  else if (ns.name === 'JSON') allowed = name === 'parse' || name === 'stringify';
+  else allowed = isObjectMember(name);
   if (!allowed) raise(node, 'EVAL_ILLEGAL_CALL', [name]);
   return { v: METHOD_REF, p: null };
 }
@@ -530,6 +536,8 @@ function evalIdentifier(m: Machine, node: AstNode, env: Env): Ev {
       return ev(ARRAY_NS);
     case 'JSON':
       return ev(JSON_NS);
+    case 'Object':
+      return ev(OBJECT_NS);
     case 'Number':
       return ev(NUMBER_CTOR);
     case 'String':
@@ -724,7 +732,7 @@ function evalObjectExpression(m: Machine, node: AstNode, env: Env): Ev {
     }
     seen.add(key);
     defineOwn(target, key, valueResult.v);
-    kids[key] = valueResult.p;
+    defineOwn(kids, key, valueResult.p);
   }
 
   return { v: target, p: null, kids };
@@ -747,7 +755,7 @@ function spreadOwn(
   }
   seen.add(key);
   defineOwn(target, key, value);
-  kids[key] = path;
+  defineOwn(kids, key, path);
   return true;
 }
 
@@ -1042,6 +1050,132 @@ function mathCall(node: AstNode, name: string, args: Ev[]): Ev {
   }
 }
 
+/* ------------------------------ Object 静态方法 ------------------------------ */
+
+/**
+ * 对象成员的来源路径：文档/产出对象用 `base.p + key`；`base.p === null` 的产出对象退回
+ * 求值时记下的 `kids[key]`（如 `Object.values({a: $.x})`）。
+ */
+function objectValueSourcePath(base: Ev, key: string): string | null {
+  if (base.p !== null) return appendKey(base.p, key);
+  if (base.kids !== undefined && !Array.isArray(base.kids) && Object.hasOwn(base.kids, key)) {
+    const path = base.kids[key];
+    return path === undefined ? null : path;
+  }
+  return null;
+}
+
+/** own enumerable 遍历种类：对象 / 数组 / 字符串 / 无（标量、运行时内部对象）。 */
+type OwnEnumerableKind = 'object' | 'array' | 'string' | 'none';
+
+function ownEnumerableKind(value: unknown): OwnEnumerableKind {
+  if (typeof value === 'string') return 'string';
+  if (Array.isArray(value)) return 'array';
+  if (typeof value === 'object' && value !== null) {
+    // 运行时内部对象（命名空间 / 转换器 / 方法引用 / 闭包）没有 JSON own 属性：与原生
+    // `Object.keys(Math)` 一样给空列表，绝不把解释器内部字段暴露成结果。
+    if (isNamespace(value) || isConverter(value) || isMethodRef(value) || isClosure(value)) return 'none';
+    return 'object';
+  }
+  return 'none';
+}
+
+/**
+ * `Object.keys / values / entries`（ADR-0036 §2.1）：
+ * - **只读 own enumerable**（`Object.keys` 的语义，绝不走原型链）；
+ * - JSON 值域：对象按自有键插入序；数组/字符串按 `'0'...'n-1'` 下标字符串；
+ *   数字 / 布尔 / BigInt / 运行时内部对象 → 空列表；null / undefined → 确定性报错；
+ * - 每个被遍历的属性 `tick` 一次（步数 + 时间检查点），结果数组走 `appendCapped`（maxResult
+ *   截断并置 `truncated`，继续遍历以保证步数确定）；
+ * - 来源：`values` 元素带原属性路径（`base.p + key`，产出对象用 `kids[key]`，数组用
+ *   `elementSourcePath`）并登记容器 `origins.objects`；`keys` 是计算字符串（无来源）；
+ *   `entries` 的 pair 是新建数组（pair 自身无来源路径），但 pair 里的值容器仍登记来源。
+ */
+function objectEnumerationCall(m: Machine, node: AstNode, name: string, args: Ev[]): Ev {
+  const label = `Object.${name}`;
+  const arg = args.length > 0 ? args[0] : undefined;
+  if (!arg || arg.v === null || arg.v === undefined) raise(node, 'EVAL_ILLEGAL_CALL', [label]);
+  const value = arg.v;
+  const kind = ownEnumerableKind(value);
+  const values: unknown[] = [];
+  const kids: (string | null)[] = [];
+
+  const visit = (key: string, item: unknown, path: string | null): void => {
+    tick(m, node);
+    if (name === 'keys') {
+      appendCapped(m, values, kids, key, null);
+      return;
+    }
+    const child = readDoc(m, item, path);
+    if (name === 'values') {
+      appendCapped(m, values, kids, child.v, child.p);
+      return;
+    }
+    // entries：pair = [key, value]（原生返回新数组；pair 自身不对应原文档节点 → 路径 null）。
+    appendCapped(m, values, kids, [key, child.v], null);
+  };
+
+  if (kind === 'object') {
+    const record = value as Record<string, unknown>;
+    for (const key of Object.keys(record)) visit(key, record[key], objectValueSourcePath(arg, key));
+  } else if (kind === 'array') {
+    const arr = value as unknown[];
+    for (let i = 0; i < arr.length; i++) visit(String(i), arr[i], elementSourcePath(arg, i));
+  } else if (kind === 'string') {
+    const text = value as string;
+    for (let i = 0; i < text.length; i++) visit(String(i), text[i], null);
+  }
+  return { v: values, p: null, kids };
+}
+
+/**
+ * `Object.fromEntries(entries)`（ADR-0036 §2.1）：
+ * - 入参必须是数组（不支持任意 iterable——引擎值域里没有迭代器协议）；
+ * - 每个元素必须是长度恰为 2 的数组；键按 `toPropertyKey` 规则（字符串 / 数字 / BigInt /
+ *   布尔 / null / undefined → 字符串；容器 → `EVAL_SHAPE_ERROR ['index']`）；
+ * - 建键**一律 `defineOwn`（Object.defineProperty）**：`__proto__` 只成为 own data property，
+ *   不碰原型链；`constructor` / `prototype` 同样只是普通 own 键；
+ * - 每条 entry `tick` 一次；重复键覆盖（保留首次插入位置，原生语义）；新键数量受
+ *   `maxResult` 截断（`truncated = true`，继续校验后续 entry）；
+ * - 来源：值的路径 = `entries[i][1]`（entries 路径 + `[1]`），值容器登记 `origins.objects`。
+ *   计算出来的 pair（无路径）→ 无来源。
+ */
+function objectFromEntries(m: Machine, node: AstNode, args: Ev[]): Ev {
+  const label = 'Object.fromEntries';
+  const arg = args.length > 0 ? args[0] : undefined;
+  if (!arg || !Array.isArray(arg.v)) raise(node, 'EVAL_ILLEGAL_CALL', [label]);
+  const entries = arg.v as unknown[];
+  const target: Record<string, unknown> = {};
+  const kids: Record<string, string | null> = {};
+  const seen = new Set<string>();
+
+  for (let i = 0; i < entries.length; i++) {
+    tick(m, node);
+    const pair = entries[i];
+    if (!Array.isArray(pair) || pair.length !== 2) raise(node, 'EVAL_ILLEGAL_CALL', [label]);
+    const key = toPropertyKey(node, pair[0]);
+    const pairPath = elementSourcePath(arg, i);
+    const valuePath = pairPath !== null ? appendIndex(pairPath, 1) : null;
+    const child = readDoc(m, pair[1], valuePath);
+    if (!Object.hasOwn(target, key) && seen.size >= m.budget.maxResult) {
+      m.truncated = true;
+      continue;
+    }
+    seen.add(key);
+    defineOwn(target, key, child.v);
+    defineOwn(kids, key, child.p);
+  }
+  return { v: target, p: null, kids };
+}
+
+function objectCall(m: Machine, node: AstNode, name: string, args: Ev[]): Ev {
+  if (name === 'fromEntries') return objectFromEntries(m, node, args);
+  if (name === 'keys' || name === 'values' || name === 'entries') {
+    return objectEnumerationCall(m, node, name, args);
+  }
+  raise(node, 'EVAL_ILLEGAL_CALL', [name]);
+}
+
 function namespaceCall(m: Machine, node: AstNode, ns: Namespace, name: string, args: Ev[]): Ev {
   if (ns.name === 'Math') {
     if (!isMathMember(name)) raise(node, 'EVAL_ILLEGAL_CALL', [name]);
@@ -1051,6 +1185,7 @@ function namespaceCall(m: Machine, node: AstNode, ns: Namespace, name: string, a
     if (name !== 'isArray') raise(node, 'EVAL_ILLEGAL_CALL', [name]);
     return ev(args.length > 0 ? Array.isArray(args[0]?.v) : false);
   }
+  if (ns.name === 'Object') return objectCall(m, node, name, args);
   // JSON.*
   if (name === 'parse') {
     const arg = args[0];
@@ -1084,6 +1219,180 @@ function namespaceCall(m: Machine, node: AstNode, ns: Namespace, name: string, a
 }
 
 /* ------------------------------ 数组方法实现 ------------------------------ */
+
+interface SortEntry {
+  value: unknown;
+  path: string | null;
+  /** 默认排序时容器的紧凑 JSON 文本（按需计算并缓存；不参与比较语义之外的状态）。 */
+  key?: string;
+}
+
+/** 默认排序的 JSON 类型序：null < boolean < number < string < array < object（内部运行时对象最后）。 */
+function sortRank(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  const type = typeof value;
+  if (type === 'boolean') return 1;
+  if (type === 'number' || type === 'bigint') return 2;
+  if (type === 'string') return 3;
+  if (Array.isArray(value)) return 4;
+  if (isNamespace(value) || isConverter(value) || isMethodRef(value) || isClosure(value)) return 6;
+  return 5;
+}
+
+/** 字符串码元序（与 JS 默认排序同口径，不走 locale）。 */
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 数值序（同类型）；NaN 排最后；BigInt/Number 混合 → `EVAL_MIXED_NUMBER`（绝不原生抛错）。 */
+function compareJsonNumbers(node: AstNode, left: unknown, right: unknown): number {
+  if (typeof left === 'bigint' || typeof right === 'bigint') {
+    if (typeof left !== 'bigint' || typeof right !== 'bigint') raise(node, 'EVAL_MIXED_NUMBER', ['toSorted']);
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  const a = left as number;
+  const b = right as number;
+  const aNaN = typeof a === 'number' && Number.isNaN(a);
+  const bNaN = typeof b === 'number' && Number.isNaN(b);
+  if (aNaN || bNaN) return aNaN && bNaN ? 0 : aNaN ? 1 : -1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** 容器的排序键：紧凑无损 JSON 文本（同一容器只算一次；计算失败 → 确定错误）。 */
+function sortContainerKey(node: AstNode, entry: SortEntry): string {
+  if (entry.key !== undefined) return entry.key;
+  let text = '';
+  try {
+    const serialized = serializeLossless(entry.value);
+    text = typeof serialized === 'string' ? serialized : '';
+  } catch {
+    raise(node, 'EVAL_ILLEGAL_CALL', ['toSorted']);
+  }
+  entry.key = text;
+  return text;
+}
+
+/**
+ * `toSorted()` 无参默认比较（**JSON-aware 全序**）：
+ * null < boolean < number < string < array < object；boolean false < true；number / BigInt 数值序
+ * （混合类型归口 `EVAL_MIXED_NUMBER`）；字符串码元序；数组/对象按紧凑序列化 JSON 文本码元序。
+ * 同值返回 0，由稳定归并排序保留原相对顺序。每次比较由调用方 `tick` 计步。
+ */
+function compareJsonValues(node: AstNode, left: SortEntry, right: SortEntry): number {
+  const a = left.value;
+  const b = right.value;
+  const rankA = sortRank(a);
+  const rankB = sortRank(b);
+  if (rankA !== rankB) return rankA < rankB ? -1 : 1;
+  switch (rankA) {
+    case 1:
+      return a === b ? 0 : a ? 1 : -1;
+    case 2:
+      return compareJsonNumbers(node, a, b);
+    case 3:
+      return compareStrings(a as string, b as string);
+    case 4:
+    case 5:
+      return compareStrings(sortContainerKey(node, left), sortContainerKey(node, right));
+    default:
+      return 0;
+  }
+}
+
+/** 比较回调的返回值归一化：有限 number（按符号）或 BigInt（按符号）；其余 → 确定错误。 */
+function comparatorResultSign(node: AstNode, result: Ev): number {
+  const value = result.v;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) raise(node, 'EVAL_ILLEGAL_CALL', ['toSorted']);
+    return value < 0 ? -1 : value > 0 ? 1 : 0;
+  }
+  if (typeof value === 'bigint') return value < 0n ? -1 : value > 0n ? 1 : 0;
+  raise(node, 'EVAL_ILLEGAL_CALL', ['toSorted']);
+}
+
+/**
+ * 稳定归并排序（迭代式，无递归）：每层宽度 1, 2, 4, …；只在比较时调用 `compare`
+ * （比较回调的计步/时间检查由 compare 自己承担）。左侧 `<=` 优先 → 相等保持原序。
+ */
+function stableSortEntries(items: SortEntry[], compare: (a: SortEntry, b: SortEntry) => number): void {
+  const n = items.length;
+  if (n < 2) return;
+  let source: SortEntry[] = items;
+  let target: SortEntry[] = new Array<SortEntry>(n);
+  for (let width = 1; width < n; width *= 2) {
+    for (let lo = 0; lo < n; lo += 2 * width) {
+      const mid = Math.min(lo + width, n);
+      const hi = Math.min(lo + 2 * width, n);
+      let i = lo;
+      let j = mid;
+      let k = lo;
+      while (i < mid && j < hi) {
+        const cmp = compare(source[i] as SortEntry, source[j] as SortEntry);
+        if (cmp <= 0) target[k++] = source[i++] as SortEntry;
+        else target[k++] = source[j++] as SortEntry;
+      }
+      while (i < mid) target[k++] = source[i++] as SortEntry;
+      while (j < hi) target[k++] = source[j++] as SortEntry;
+    }
+    const swap = source;
+    source = target;
+    target = swap;
+  }
+  if (source !== items) {
+    for (let i = 0; i < n; i++) items[i] = source[i] as SortEntry;
+  }
+}
+
+/**
+ * `toSorted([compareFn])`（ADR-0036 §2.1）：复制元素列表后稳定排序，**绝不写原数组**
+ * （表达式结果与文档共享引用，任何原地 sort 都会污染文档）。输出新数组 + 元素来源路径；
+ * 比较回调每次调用 `tick` 并立即检查时间预算（`EVAL_STEP_LIMIT` / `EVAL_TIME_LIMIT`）。
+ */
+function toSortedCall(m: Machine, node: AstNode, base: Ev, args: Ev[]): Ev {
+  const arr = base.v as unknown[];
+  const entries: SortEntry[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    tick(m, node);
+    const path = elementSourcePath(base, i);
+    const child = readDoc(m, arr[i], path);
+    entries.push({ value: child.v, path: child.p });
+  }
+
+  const comparator = args.length > 0 ? args[0] : undefined;
+  const custom = comparator !== undefined && comparator.v !== undefined;
+  if (custom && !isClosure(comparator.v)) raise(node, 'EVAL_ILLEGAL_CALL', ['toSorted']);
+
+  let compare: (a: SortEntry, b: SortEntry) => number;
+  if (custom) {
+    const callback = comparator as Ev;
+    compare = (a, b) => {
+      tick(m, node);
+      if (m.now() - m.start > m.budget.maxTimeMs) raise(node, 'EVAL_TIME_LIMIT', [m.budget.maxTimeMs]);
+      const result = callCallback(m, node, callback, [ev(a.value, a.path), ev(b.value, b.path)], 'toSorted');
+      return comparatorResultSign(node, result);
+    };
+  } else {
+    // 混排归口：同一数组里同时出现 number 与 bigint → 原生默认排序会隐式 ToString（静默失真），
+    // 这里统一在比较前确定报 EVAL_MIXED_NUMBER（与 BigInt/Number 混算同一 code）。
+    let hasNumber = false;
+    let hasBigInt = false;
+    for (const entry of entries) {
+      if (typeof entry.value === 'number') hasNumber = true;
+      else if (typeof entry.value === 'bigint') hasBigInt = true;
+    }
+    if (hasNumber && hasBigInt) raise(node, 'EVAL_MIXED_NUMBER', ['toSorted']);
+    compare = (a, b) => {
+      tick(m, node);
+      return compareJsonValues(node, a, b);
+    };
+  }
+
+  stableSortEntries(entries, compare);
+  const values: unknown[] = [];
+  const kids: (string | null)[] = [];
+  for (const entry of entries) appendCapped(m, values, kids, entry.value, entry.path);
+  return { v: values, p: null, kids };
+}
 
 function arrayMethodCall(m: Machine, node: AstNode, base: Ev, name: string, args: Ev[]): Ev {
   const arr = base.v as unknown[];
@@ -1121,6 +1430,35 @@ function arrayMethodCall(m: Machine, node: AstNode, base: Ev, name: string, args
       return { v: values, p: null, kids };
     }
 
+    case 'flatMap': {
+      // 原生 flatMap：先 map，再把回调**返回的数组**展平一层；非数组返回值原样保留。
+      const values: unknown[] = [];
+      const kids: (string | null)[] = [];
+      for (let i = 0; i < arr.length; i++) {
+        tick(m, node);
+        const element = arrayElement(m, base, i);
+        const result = callCallback(m, node, args[0] as Ev, [element, ev(i), ev(arr, base.p)], 'flatMap');
+        if (result.v === SHORT) return SHORT_EV;
+        if (result.v === MISSING) {
+          // 与 map 同口径：只有缺失字段哨兵才计入 skipped 并丢弃。
+          m.skipped += 1;
+          continue;
+        }
+        if (result.v === undefined) continue;
+        if (Array.isArray(result.v)) {
+          const inner = result.v as unknown[];
+          for (let j = 0; j < inner.length; j++) {
+            tick(m, node);
+            const child = readDoc(m, inner[j], elementSourcePath(result, j));
+            applyCapped(m, values, kids, child.v, child.p);
+          }
+          continue;
+        }
+        appendCapped(m, values, kids, result.v, result.p);
+      }
+      return { v: values, p: null, kids };
+    }
+
     case 'find': {
       for (let i = 0; i < arr.length; i++) {
         tick(m, node);
@@ -1136,6 +1474,27 @@ function arrayMethodCall(m: Machine, node: AstNode, base: Ev, name: string, args
         tick(m, node);
         const element = arrayElement(m, base, i);
         const result = callCallback(m, node, args[0] as Ev, [element, ev(i), ev(arr, base.p)], 'findIndex');
+        if (predicatePasses(result)) return ev(i);
+      }
+      return ev(-1);
+    }
+
+    case 'findLast': {
+      // 从末尾向前扫描；返回命中的原元素（保留来源路径），未命中 = undefined。
+      for (let i = arr.length - 1; i >= 0; i--) {
+        tick(m, node);
+        const element = arrayElement(m, base, i);
+        const result = callCallback(m, node, args[0] as Ev, [element, ev(i), ev(arr, base.p)], 'findLast');
+        if (predicatePasses(result)) return element;
+      }
+      return ev(undefined);
+    }
+
+    case 'findLastIndex': {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        tick(m, node);
+        const element = arrayElement(m, base, i);
+        const result = callCallback(m, node, args[0] as Ev, [element, ev(i), ev(arr, base.p)], 'findLastIndex');
         if (predicatePasses(result)) return ev(i);
       }
       return ev(-1);
@@ -1196,6 +1555,21 @@ function arrayMethodCall(m: Machine, node: AstNode, base: Ev, name: string, args
       const kids: (string | null)[] = [];
       for (let i = start; i < end; i++) {
         appendCapped(m, values, kids, arr[i], elementSourcePath(base, i));
+      }
+      return { v: values, p: null, kids };
+    }
+
+    case 'toSorted':
+      return toSortedCall(m, node, base, args);
+
+    case 'toReversed': {
+      // 返回逆序新数组；绝不原地 reverse（原数组与文档共享引用）。
+      const values: unknown[] = [];
+      const kids: (string | null)[] = [];
+      for (let i = arr.length - 1; i >= 0; i--) {
+        tick(m, node);
+        const child = readDoc(m, arr[i], elementSourcePath(base, i));
+        appendCapped(m, values, kids, child.v, child.p);
       }
       return { v: values, p: null, kids };
     }
@@ -1562,7 +1936,9 @@ function buildTop(root: Ev, value: unknown): (string | null)[] | Record<string, 
     if (root.kids !== undefined && !Array.isArray(root.kids)) {
       const source = root.kids as Record<string, string | null>;
       const out: Record<string, string | null> = {};
-      for (const key of Object.keys(value)) out[key] = Object.hasOwn(source, key) ? (source[key] as string | null) : null;
+      for (const key of Object.keys(value)) {
+        defineOwn(out, key, Object.hasOwn(source, key) ? (source[key] as string | null) : null);
+      }
       return out;
     }
     return {};

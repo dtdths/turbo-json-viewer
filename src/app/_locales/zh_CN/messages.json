@@ -4,7 +4,7 @@
     "description": "扩展名（品牌名，按 ADR-0026 §5 不翻译）。"
   },
   "extDesc": {
-    "message": "本地只读 JSON 查看器：文档常驻 Worker、固定行高虚拟化、搜索与临时编辑。",
+    "message": "本地只读 JSON 查看器：Worker 常驻解析、搜索、节点检查器、NDJSON 导入导出与临时编辑，数据不上传。",
     "description": "扩展描述（Chrome 应用商店 / 扩展页显示）。"
   },
   "menuView": {

@@ -5,6 +5,7 @@
  * 单测锁三点：结构化 detail 走 i18n 格式化、detail 缺省时不写该字段、insertText 覆盖 apply。
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { getCompletions } from '../../../src/core/expression/complete';
 import { initI18n, setLocalePref } from '../../../src/i18n/index';
 import { completionOptionData } from '../../../src/view/panels/expression-editor';
 import type { CompletionDetail, ExprCompletion } from '../../../src/protocol/types';
@@ -65,5 +66,47 @@ describe('completionOptionData — 结构化 detail 本地化', () => {
     expect(completionOptionData(item({ scope: 'root-field', kind: 'object' })).detail).toBe(
       '根字段 · object',
     );
+  });
+
+  it('Object 命名空间补全项只走既有 detail 形状（method + global），中英均渲染既有词条', async () => {
+    await setLocalePref('zh-CN');
+    const items = getCompletions('Object.', 7, { rootKeys: [] });
+    expect(items.map((it) => it.label)).toEqual(['keys', 'values', 'entries', 'fromEntries']);
+    for (const it of items) {
+      expect(it).toMatchObject({ kind: 'method', detail: { scope: 'global' } });
+      expect(completionOptionData(it)).toEqual({
+        label: it.label,
+        detail: '全局',
+        type: 'method',
+        apply: it.label,
+      });
+    }
+
+    await setLocalePref('en-US');
+    expect(completionOptionData(items[0]!)).toEqual({
+      label: 'keys',
+      detail: 'global',
+      type: 'method',
+      apply: 'keys',
+    });
+    await setLocalePref('zh-CN');
+  });
+
+  it('新增数组方法出现在通用方法补全中并按既有 array-method 文案渲染', async () => {
+    await setLocalePref('zh-CN');
+    const items = getCompletions('a.', 2, { rootKeys: [] });
+    const labels = items.map((it) => it.label);
+    for (const name of ['flatMap', 'toSorted', 'toReversed', 'findLast', 'findLastIndex']) {
+      const found = items.find((it) => it.label === name);
+      expect(found, name).toMatchObject({ kind: 'method', detail: { scope: 'array-method' } });
+      expect(completionOptionData(found!)).toMatchObject({
+        label: name,
+        detail: 'array 方法',
+        type: 'method',
+        apply: name,
+      });
+    }
+    expect(labels).not.toContain('sort');
+    expect(labels).not.toContain('reverse');
   });
 });

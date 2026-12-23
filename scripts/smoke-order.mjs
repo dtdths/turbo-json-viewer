@@ -65,6 +65,8 @@ const DEFAULT_KEYS = [
   'importTarget',
   // 第 16 项（#45 / ADR-0026 §3）：界面语言
   'locale',
+  // 第 17 项（ADR-0034 §2.3）：打开外部链接前确认
+  'confirmExternalLink',
 ];
 
 /** 页面内只读助手（DOM 契约：行 `.row[data-path]`、大纲行 `.outline-row[data-path]`） */

@@ -44,6 +44,8 @@ const DEFAULT_KEYS = [
   'importTarget',
   // 第 16 项（#45 / ADR-0026 §3）：界面语言（auto = 跟随系统），保持殿后
   'locale',
+  // 第 16 项（ADR-0034 §2.3）：打开外部链接前确认（默认开）
+  'confirmExternalLink',
 ];
 
 const DEFAULTS = {
@@ -62,6 +64,7 @@ const DEFAULTS = {
   escapeUnicode: false,
   importTarget: 'new-tab',
   locale: 'auto',
+  confirmExternalLink: true,
 };
 
 const server = await startStaticServer(REPO_ROOT);
@@ -457,6 +460,7 @@ const checks = {
         escapeUnicode: true,
         importTarget: 'new-tab',
         locale: 'auto',
+        confirmExternalLink: true,
       }),
   'persist:theme':
     report.reloaded?.theme === 'light' && report.reloaded?.settings?.theme === 'light',

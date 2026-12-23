@@ -9,6 +9,7 @@
  *   #exprBar[data-stale="1"] / #exprBar[data-truncated="1"]
  */
 import { EXPR_COPY } from '../expression-copy';
+import { t } from '../../i18n/index';
 
 export interface ExpressionBarView {
   rootId: string;
@@ -24,12 +25,16 @@ export class ExpressionBar {
   readonly root: HTMLElement;
   private readonly textEl: HTMLElement;
   private readonly rerunBtn: HTMLButtonElement;
+  private readonly promoteBtn: HTMLButtonElement | null;
   private readonly backBtn: HTMLButtonElement;
   private readonly closeBtn: HTMLButtonElement;
 
   private backHandler: (() => void) | null = null;
   private rerunHandler: (() => void) | null = null;
   private closeHandler: (() => void) | null = null;
+  private promoteHandler: (() => void) | null = null;
+  private promoteEnabled = true;
+  private promoteReason = '';
   /** 最近一次渲染的数据：语言切换时按新词条重画（不重新求值、不改结果状态） */
   private lastView: ExpressionBarView | null = null;
 
@@ -37,6 +42,7 @@ export class ExpressionBar {
     this.root = root;
     const textEl = root.querySelector<HTMLElement>('#exprBarText');
     const rerunBtn = root.querySelector<HTMLButtonElement>('#exprBarRerun');
+    const promoteBtn = root.querySelector<HTMLButtonElement>('#exprBarPromote');
     const backBtn = root.querySelector<HTMLButtonElement>('#exprBarBack');
     const closeBtn = root.querySelector<HTMLButtonElement>('#exprBarClose');
     if (!textEl || !rerunBtn || !backBtn || !closeBtn) {
@@ -46,11 +52,15 @@ export class ExpressionBar {
     }
     this.textEl = textEl;
     this.rerunBtn = rerunBtn;
+    this.promoteBtn = promoteBtn ?? null;
     this.backBtn = backBtn;
     this.closeBtn = closeBtn;
 
     this.backBtn.addEventListener('click', () => this.backHandler?.());
     this.rerunBtn.addEventListener('click', () => this.rerunHandler?.());
+    this.promoteBtn?.addEventListener('click', () => {
+      if (!this.promoteBtn?.disabled) this.promoteHandler?.();
+    });
     this.closeBtn.addEventListener('click', () => {
       // 关闭只隐藏本条；业务要感知关闭再挂 onClose（结果根保留在 worker LRU）。
       this.hide();
@@ -85,6 +95,8 @@ export class ExpressionBar {
     else delete this.root.dataset.truncated;
 
     this.rerunBtn.hidden = !view.stale;
+    if (this.promoteBtn) this.promoteBtn.hidden = false;
+    this.syncPromote();
     this.backBtn.hidden = false;
     this.root.hidden = false;
   }
@@ -109,6 +121,21 @@ export class ExpressionBar {
    */
   relabel(): void {
     if (this.lastView) this.show(this.lastView);
+  }
+
+  /** 标签上限（ADR-0036 §2.2）：满 8 时禁用「在新标签打开」并用 tooltip 说明原因。 */
+  setPromoteEnabled(enabled: boolean, reason = ''): void {
+    this.promoteEnabled = enabled;
+    this.promoteReason = reason;
+    this.syncPromote();
+  }
+
+  private syncPromote(): void {
+    if (!this.promoteBtn) return;
+    this.promoteBtn.disabled = !this.promoteEnabled;
+    this.promoteBtn.title = this.promoteEnabled
+      ? t('app.url.open')
+      : this.promoteReason;
   }
 
   /** 自报状态快照（dev hook / 冒烟断言用）。 */
@@ -136,6 +163,10 @@ export class ExpressionBar {
 
   onRerun(handler: () => void): void {
     this.rerunHandler = handler;
+  }
+
+  onPromote(handler: () => void): void {
+    this.promoteHandler = handler;
   }
 
   onClose(handler: () => void): void {

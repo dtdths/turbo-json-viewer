@@ -191,14 +191,14 @@ describe('TabTransition · switchTab', () => {
 });
 
 describe('TabTransition · closeTab', () => {
-  it('关活动标签：先确认，再 leave（不 archive）→ remove → 通知 → 释放旧根 → 恢复右邻/左邻', () => {
+  it('关活动标签：先确认，再 leave（不 archive）→ remove → 通知 → 释放旧根 → 恢复右邻/左邻', async () => {
     const h = makeHarness();
     h.addTab('doc:1', 'a.json');
     h.addTab('doc:2', 'b.json');
     h.addTab('doc:3', 'c.json');
     h.log.length = 0;
 
-    expect(h.transition.closeTab('tab:3')).toBe('closed');
+    expect(await h.transition.closeTab('tab:3')).toBe('closed');
     expect(h.ws.activeId).toBe('tab:2');
     expect(h.ws.size).toBe(2);
     expect(h.log).toEqual([
@@ -217,12 +217,12 @@ describe('TabTransition · closeTab', () => {
     ]);
   });
 
-  it('关最后一个：leave 后 remove/通知/释放，再 empty → presentEmpty，不触达 focusTree', () => {
+  it('关最后一个：leave 后 remove/通知/释放，再 empty → presentEmpty，不触达 focusTree', async () => {
     const h = makeHarness();
     h.addTab('doc:1', 'a.json');
     h.log.length = 0;
 
-    expect(h.transition.closeTab('tab:1')).toBe('closed');
+    expect(await h.transition.closeTab('tab:1')).toBe('closed');
     expect(h.ws.size).toBe(0);
     expect(h.ws.activeId).toBeNull();
     expect(h.log).toEqual([
@@ -239,14 +239,14 @@ describe('TabTransition · closeTab', () => {
     ]);
   });
 
-  it('关非活动标签：不触发 leave/archive/enter，只通知移除、释放旧根并保持焦点回树', () => {
+  it('关非活动标签：不触发 leave/archive/enter，只通知移除、释放旧根并保持焦点回树', async () => {
     const h = makeHarness();
     h.addTab('doc:1', 'a.json');
     h.addTab('doc:2', 'b.json');
     h.addTab('doc:3', 'c.json');
     h.log.length = 0;
 
-    expect(h.transition.closeTab('tab:1')).toBe('closed');
+    expect(await h.transition.closeTab('tab:1')).toBe('closed');
     expect(h.ws.activeId).toBe('tab:3');
     expect(h.ws.size).toBe(2);
     expect(h.log).toEqual([
@@ -259,27 +259,27 @@ describe('TabTransition · closeTab', () => {
     ]);
   });
 
-  it('确认拒绝：在 leave 之前返回 declined，不改变工作区、不释放根', () => {
+  it('确认拒绝：在 leave 之前返回 declined，不改变工作区、不释放根', async () => {
     const h = makeHarness();
     h.addTab('doc:1', 'a.json');
     h.addTab('doc:2', 'b.json');
     h.setConfirm(false);
     h.log.length = 0;
 
-    expect(h.transition.closeTab('tab:2')).toBe('declined');
+    expect(await h.transition.closeTab('tab:2')).toBe('declined');
     expect(h.ws.size).toBe(2);
     expect(h.ws.activeId).toBe('tab:2');
     expect(h.log).toEqual(['confirm:tab:2']);
   });
 
-  it('force 跳过确认；未知标签返回 missing 且无副作用', () => {
+  it('force 跳过确认；未知标签返回 missing 且无副作用', async () => {
     const h = makeHarness();
     h.addTab('doc:1', 'a.json');
     h.log.length = 0;
 
-    expect(h.transition.closeTab('tab:99')).toBe('missing');
+    expect(await h.transition.closeTab('tab:99')).toBe('missing');
     expect(h.log).toEqual([]);
-    expect(h.transition.closeTab('tab:1', { force: true })).toBe('closed');
+    expect(await h.transition.closeTab('tab:1', { force: true })).toBe('closed');
     expect(h.log).not.toContain('confirm:tab:1');
     expect(h.log[0]).toBe('p1.leave:close:tab:1@tab:1');
   });

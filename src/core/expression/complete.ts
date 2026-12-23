@@ -9,6 +9,7 @@
  *     （`detail` = `{ scope: 'sampled-field', kind, freq, samples }`，多类型 `kind = 'mixed'`）；
  *     未命中 / profile 未就绪 → 退化为 `ARRAY_METHODS ∪ STRING_METHODS ∪ ['length']`；
  *   - 内建对象：`Math` → `MATH_MEMBERS`；`Array` → `isArray`；`JSON` → `parse/stringify`；
+ *     `Object` → `OBJECT_MEMBERS`（detail 仅用既有 `{scope:'global'}` 形状，不新增词条）；
  *     `Number/String/Boolean` → 无成员；
  *   - 其它（下标 `items[0].` / 调用 / 运算等，**不做部分求值**）→ 沿用旧行为：最后一段标识符
  *     按上面同一套回落（通常是方法并集）。
@@ -30,6 +31,7 @@ import {
   GLOBAL_NAMES,
   LENGTH_PROP,
   MATH_MEMBERS,
+  OBJECT_MEMBERS,
   STRING_METHODS,
 } from './whitelist';
 
@@ -139,6 +141,11 @@ function builtinReceiverCompletions(receiver: string): ExprCompletion[] | null {
       { label: 'parse', kind: 'method', detail: { scope: 'json-method' } },
       { label: 'stringify', kind: 'method', detail: { scope: 'json-method' } },
     ];
+  }
+  if (receiver === 'Object') {
+    return OBJECT_MEMBERS.map(
+      (name): ExprCompletion => ({ label: name, kind: 'method', detail: { scope: 'global' } }),
+    );
   }
   if (receiver === 'Number' || receiver === 'String' || receiver === 'Boolean') return [];
   return null;

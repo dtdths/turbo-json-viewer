@@ -165,9 +165,9 @@ async function main() {
       const h = window.__tjv;
       await h.tabImportText(JSON.stringify({
         project: 'turbo-json-viewer',
-        version: '0.1.0',
+        version: '0.3.0',
         settings: { theme: 'dark', locale: 'en-US', jsonIndent: 2 },
-        features: ['search', 'expression', 'outline', 'edit', 'export'],
+        features: ['search', 'expression', 'outline', 'edit', 'export', 'inspector', 'ndjson'],
       }), 'config.json');
       await new Promise((r) => setTimeout(r, 900));
       return h.workspaceState();

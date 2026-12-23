@@ -54,7 +54,8 @@ export function createMenu(config: MenuConfig): MenuController {
   let open = false;
 
   const items = (): HTMLElement[] => Array.from(element.querySelectorAll<HTMLElement>(config.itemSelector));
-  const enabledItems = (): HTMLElement[] => items().filter((item) => !(item as HTMLButtonElement).disabled);
+  const enabledItems = (): HTMLElement[] =>
+    items().filter((item) => !item.hidden && !(item as HTMLButtonElement).disabled);
   const focusOpener = (): void => {
     if (config.returnFocus) config.returnFocus();
     else config.trigger?.focus();

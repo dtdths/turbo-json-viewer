@@ -114,7 +114,8 @@ export function createWorkerCore(worker: WorkerLike, options: WorkerCoreOptions 
     if (closed) return Promise.reject(closedError());
     if (crashed) return Promise.reject(crashError());
     const id = nextId++;
-    const onWindowChannel = cmd.t === 'window' || cmd.t === 'getTrail';
+    // 节点检查器（ADR-0034 §2.1）走 win 快通道，2s 超时；只读单点查询不推版本。
+    const onWindowChannel = cmd.t === 'window' || cmd.t === 'getTrail' || cmd.t === 'inspectNode';
     const port = onWindowChannel ? win : ctrl;
     const timeoutMs = onWindowChannel ? windowTimeoutMs : commandTimeoutMs;
     return new Promise<ReplyOf<C>>((resolve, reject) => {

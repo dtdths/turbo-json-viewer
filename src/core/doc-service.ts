@@ -55,6 +55,7 @@ import type {
   EvalReply,
   ExprCompletion,
   ExprLocateReply,
+  InspectNodeReply,
   JsonKind,
   OutlineReply,
   Path,
@@ -67,9 +68,13 @@ import type {
   RootId,
   RowWindow,
   SortOrder,
+  DocumentMeta,
 } from '../protocol/types';
-import { ADAPTIVE_EXPAND_ROWS, EDIT_MAX_BYTES, exprBudget } from '../protocol/versions';
+import { ADAPTIVE_EXPAND_ROWS, EDIT_MAX_BYTES, PROMOTE_MAX_BYTES, exprBudget } from '../protocol/versions';
 import { clampInt } from '../shared/num';
+import { sanitizeDocName } from '../shared/doc-name';
+import { lastSegment } from '../shared/path';
+import { buildBreadcrumb, buildInspect, decodeBase64ForUnpack } from './inspect';
 import { copyNodeText } from './copy';
 import {
   deepEqualJson,
@@ -262,6 +267,12 @@ export class DocService {
         return this.profile(cmd);
       case 'getTrail':
         throw new CoreError({ code: 'BAD_COMMAND', message: NOT_IMPLEMENTED });
+      case 'inspectNode':
+        return this.inspectNode(cmd);
+      case 'unpackNodeJson':
+        return this.unpackNodeJson(cmd);
+      case 'promoteExprRoot':
+        return this.promoteExprRoot(cmd);
       default:
         throw new CoreError({ code: 'BAD_COMMAND', message: `unknown command: ${(cmd as { t: string }).t}` });
     }
@@ -288,6 +299,7 @@ export class DocService {
         data: cmd.data,
         name: cmd.name,
         repair: cmd.opts?.repair,
+        unescape: cmd.opts?.unescape,
       });
       this.emit({ t: 'load-progress', loadId, phase: 'parse' });
       // 截断修复（#8 / ADR-0004 修订）：provenance 已挂在 meta 上，事件供 UI 即时提示（与 LoadReply 冗余但不冲突）
@@ -719,8 +731,20 @@ export class DocService {
    */
   private exportDoc(cmd: Cmd<'exportDoc'>): ExportReply {
     const root = this.roots.require(cmd.rootId);
+    const value = root.rowModel.value;
+    const defaultNdjson = root.meta?.format === 'ndjson' && Array.isArray(value);
+    const wantNdjson =
+      Array.isArray(value) && (cmd.format === 'ndjson' || (cmd.format === undefined && defaultNdjson));
+    if (wantNdjson) {
+      // ADR-0035 §2.4：每条顶层记录一行紧凑无损 JSON，`\n` 分隔（无尾随换行）。
+      const lines = (value as unknown[]).map(
+        (item) => serializeLossless(item, 0, { escapeUnicode: cmd.escapeUnicode === true }) ?? 'null',
+      );
+      const text = lines.join('\n');
+      return { text, bytes: byteLengthOf(text), format: 'ndjson' };
+    }
     const text =
-      serializeLossless(root.rowModel.value, cmd.indent ?? 2, {
+      serializeLossless(value, cmd.indent ?? 2, {
         escapeUnicode: cmd.escapeUnicode === true,
       }) ?? 'null';
     return { text, bytes: byteLengthOf(text) };
@@ -819,6 +843,8 @@ export class DocService {
     this.requireSource(root);
     const index = this.rawIndexOf(root);
     const line = clampInt(cmd.line, 1, Math.max(1, index.totalLines));
+    // NDJSON 首版禁用双向定位（ADR-0035 §2.4）：与 plain 同口径回 null，页面另有禁用提示。
+    if (root.meta?.format === 'ndjson') return { rootId: root.rootId, line, path: null, exact: false };
     if (index.mode === 'plain') return { rootId: root.rootId, line, path: null, exact: false };
     const offset = index.tokenStartAt(line);
     if (offset === null) return { rootId: root.rootId, line, path: null, exact: false };
@@ -834,6 +860,9 @@ export class DocService {
   private rawOffsetOf(cmd: Cmd<'rawOffsetOf'>): RawOffsetOfReply {
     const root = this.roots.require(cmd.rootId);
     this.requireSource(root);
+    if (root.meta?.format === 'ndjson') {
+      return { rootId: root.rootId, path: cmd.path, offset: null, line: null };
+    }
     const index = this.rawIndexOf(root);
     if (index.mode === 'plain') {
       return { rootId: root.rootId, path: cmd.path, offset: null, line: null };
@@ -876,6 +905,169 @@ export class DocService {
     }
     this.derived.set(root, 'fidelity', report);
     return { rootId: root.rootId, docRevision: root.docRevision, report };
+  }
+
+  /* ------------------------- 节点检查器（ADR-0034） ------------------------- */
+
+  /**
+   * 节点检查器（ADR-0034 §2.1）：只读单点查询，不推任何版本。
+   * 容器只回受限紧凑摘要（`core/inspect` 早停遍历，永不完整序列化大子树）。
+   */
+  private inspectNode(cmd: Cmd<'inspectNode'>): InspectNodeReply {
+    const root = this.roots.require(cmd.rootId);
+    const value = root.rowModel.valueAt(cmd.path);
+    const built = buildInspect(value);
+    return {
+      rootId: root.rootId,
+      seq: cmd.seq,
+      path: cmd.path,
+      kind: built.kind,
+      count: built.count,
+      breadcrumb: buildBreadcrumb(root.rowModel.value, cmd.path),
+      value: built.value,
+      recognitions: built.recognitions,
+    };
+  }
+
+  /* --------------------- 派生标签：内嵌 JSON 解包（ADR-0035） --------------------- */
+
+  /**
+   * 创建独立普通文档根（doc:M）：派生标签与来源文档无引用共享、无双向联动。
+   * 新根保留解包/物化后的文本作为 source，原文视图与双向定位即刻可用。
+   */
+  private registerDerivedDoc(
+    value: unknown,
+    text: string,
+    name: string,
+    source: DocumentMeta['source'],
+  ): Root {
+    const now = Date.now();
+    const rootId: RootId = `doc:${++this.nextDocId}`;
+    const rowModel = new RowModel(value, { order: this.order });
+    rowModel.expandIfAtMost(ADAPTIVE_EXPAND_ROWS);
+    const meta: DocumentMeta = { name, bytes: byteLengthOf(text), source };
+    const root: Root = {
+      rootId,
+      kind: 'doc',
+      value,
+      rowModel,
+      docRevision: 1,
+      rowVersion: 1,
+      meta,
+      source: { text },
+      createdAt: now,
+      lastUsedAt: now,
+    };
+    this.roots.put(root);
+    return root;
+  }
+
+  private loadReplyOf(root: Root): LoadReply {
+    return {
+      rootId: root.rootId,
+      docRevision: root.docRevision,
+      rowVersion: root.rowVersion,
+      totalRows: root.rowModel.totalRows,
+      meta: root.meta as DocumentMeta,
+    };
+  }
+
+  private packDerivedName(explicit: string | undefined, fallback: string): string {
+    const trimmed = explicit?.trim();
+    if (trimmed) return `${sanitizeDocName(trimmed) || 'untitled'}.json`;
+    return fallback;
+  }
+
+  /**
+   * 节点级解包（ADR-0035 §2.2）：Worker 取出字符串值（可先 Base64 解码）→ 必须解析为
+   * 对象/数组 → 通过既有值图/行模型管线建独立 doc:M 根。非字符串或非 JSON 容器一律拒绝。
+   */
+  private unpackNodeJson(cmd: Cmd<'unpackNodeJson'>): LoadReply {
+    const root = this.roots.require(cmd.rootId);
+    const value = root.rowModel.valueAt(cmd.path);
+    if (typeof value !== 'string') {
+      throw new CoreError({
+        code: 'BAD_COMMAND',
+        message: `unpackNodeJson target is not a string: ${cmd.path}`,
+      });
+    }
+    let text = value;
+    if (cmd.sourceKind === 'base64') {
+      const decoded = decodeBase64ForUnpack(value);
+      if (decoded === null) {
+        throw new CoreError({
+          code: 'BAD_COMMAND',
+          message: 'node is not valid base64-encoded UTF-8 text',
+        });
+      }
+      text = decoded;
+    }
+    const parsed = this.parseEditText(text);
+    if (!isContainer(parsed)) {
+      throw new CoreError({
+        code: 'BAD_COMMAND',
+        message: 'unpacked JSON must be an object or array',
+      });
+    }
+    const seg = lastSegment(cmd.path);
+    const segName = seg === null ? null : seg.kind === 'key' ? seg.key : String(seg.index);
+    const base = sanitizeDocName(root.meta?.name ?? '') || 'untitled';
+    const tail = segName === null ? 'root' : sanitizeDocName(segName) || 'root';
+    const name = this.packDerivedName(cmd.name, `${base}-${tail}.json`);
+    const created = this.registerDerivedDoc(parsed, text, name, root.meta?.source ?? 'paste');
+    return this.loadReplyOf(created);
+  }
+
+  /* ---------------- 派生标签：表达式结果物化（ADR-0036 §2.2） ---------------- */
+
+  /**
+   * 把活着的 expression 根物化为独立 doc:M 标签：
+   * 1. 分配前用 `jsonSizeLowerBoundChars` 做 20MB 守卫（超限 TOO_LARGE）；
+   * 2. `serializeLossless(value, 2)` → `parseLossless` 生成彻底独立的值图（切断引用共享）；
+   * 3. 序列化文本成为新根 source（原文视图 / 双向定位开箱可用）；
+   * 4. 截断结果在派生显示名上附加 `-truncated`（诚实溯源）。
+   */
+  private promoteExprRoot(cmd: Cmd<'promoteExprRoot'>): LoadReply {
+    const root = this.roots.require(cmd.exprRootId);
+    if (root.kind !== 'expression' || root.expr === undefined) {
+      throw new CoreError({
+        code: 'BAD_COMMAND',
+        message: `promoteExprRoot requires an expression root, got ${root.rootId} (${root.kind})`,
+      });
+    }
+    const value = root.rowModel.value;
+    const lowerBound = jsonSizeLowerBoundChars(value, PROMOTE_MAX_BYTES);
+    if (lowerBound > PROMOTE_MAX_BYTES) {
+      throw new CoreError({
+        code: 'TOO_LARGE',
+        message: `expression result is at least ${lowerBound} chars (> ${PROMOTE_MAX_BYTES}); export to a file instead`,
+        bytes: lowerBound,
+      });
+    }
+    const text = serializeLossless(value, 2) ?? 'null';
+    const bytes = byteLengthOf(text);
+    if (bytes > PROMOTE_MAX_BYTES) {
+      throw new CoreError({
+        code: 'TOO_LARGE',
+        message: `expression result is ${bytes} bytes (> ${PROMOTE_MAX_BYTES}); export to a file instead`,
+        bytes,
+      });
+    }
+    let isolated: unknown;
+    try {
+      isolated = parseLossless(text);
+    } catch {
+      throw new CoreError({
+        code: 'BAD_COMMAND',
+        message: 'expression result could not be re-parsed as an independent JSON value',
+      });
+    }
+    const parent = root.parentRootId ? this.roots.get(root.parentRootId) : undefined;
+    const base = sanitizeDocName(parent?.meta?.name ?? '') || 'untitled';
+    let name = this.packDerivedName(cmd.name, `${base}-expr.json`);
+    if (root.expr.truncated) name = name.replace(/\.json$/i, '-truncated.json');
+    const created = this.registerDerivedDoc(isolated, text, name, parent?.meta?.source ?? 'paste');
+    return this.loadReplyOf(created);
   }
 
   /* ------------------------- 表达式视图（#12 / #27 / ADR-0018） ------------------------- */

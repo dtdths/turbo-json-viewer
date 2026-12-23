@@ -27,7 +27,9 @@ export type SettingsKey =
   | 'escapeUnicode'
   /** 完整导入层的默认落点（#47 #1）：新标签 / 替换当前；拖放与粘贴走精简确认层，不受它影响 */
   | 'importTarget'
-  | 'locale';
+  | 'locale'
+  /** 打开外部链接前确认（ADR-0034 §2.3，第 16 项，默认开） */
+  | 'confirmExternalLink';
 
 /** 完整导入层的落点（#47 #1）：只决定 ⌘O / 导入按钮打开时的初始选中项 */
 export type ImportTarget = 'new-tab' | 'replace';
@@ -62,6 +64,8 @@ export interface Settings {
   locale: LocalePref;
   /** 导入落点默认（#47 #1）：完整导入层打开时的初始形态；默认新标签 */
   importTarget: ImportTarget;
+  /** 打开外部链接前确认（ADR-0034 §2.3）：默认 true；仅勾选「不再提示」并确认打开时写 false */
+  confirmExternalLink: boolean;
 }
 
 /** 布局态（主题之外的工作区 UI 状态，ADR-0011 §2） */
@@ -103,6 +107,7 @@ export const DEFAULT_SETTINGS: Settings = {
   escapeUnicode: false,
   locale: 'auto',
   importTarget: 'new-tab',
+  confirmExternalLink: true,
 };
 
 export const DEFAULT_UI_STATE: UiState = {
@@ -174,6 +179,7 @@ export function normalizeSettings(raw: unknown): Settings {
       bag.importTarget === 'new-tab' || bag.importTarget === 'replace'
         ? bag.importTarget
         : DEFAULT_SETTINGS.importTarget,
+    confirmExternalLink: pickBoolean(bag.confirmExternalLink, DEFAULT_SETTINGS.confirmExternalLink),
   };
 }
 

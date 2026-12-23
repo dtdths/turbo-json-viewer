@@ -1,6 +1,6 @@
 {
   "name": "turbo-json-viewer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Local read-only JSON viewer (Chrome MV3): worker-resident document, fixed-height row virtualization, search, expression, scratch subtree edit.",
@@ -26,7 +26,8 @@
     "smoke:workspace": "node scripts/smoke-workspace.mjs",
     "smoke:i18n": "node scripts/smoke-i18n.mjs",
     "package": "node build.mjs && node scripts/package.mjs",
-    "assets": "node scripts/store-assets.mjs"
+    "assets": "node scripts/store-assets.mjs",
+    "smoke:v030": "node scripts/smoke-v030.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

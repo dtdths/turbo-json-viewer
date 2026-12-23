@@ -8,6 +8,32 @@
 import type { ReleaseText, ReleaseVersion } from '../../../shared/release-notes';
 
 export const releases = {
+  '0.3.0': {
+    date: '2026-12-23',
+    summary: '节点检查器、路径面包屑与本地语义识别、内嵌 JSON 解包、NDJSON 导入导出，以及表达式能力增强。',
+    highlights: [
+      {
+        title: '节点检查器、面包屑与本地语义识别',
+        detail:
+          '右栏完整查看标量值或容器紧凑摘要，点击祖先面包屑即可跳转；本地识别时间戳、颜色、JWT、Base64 文本、内嵌 JSON 与 http(s) 链接，打开外部链接前默认确认。',
+      },
+      {
+        title: '内嵌转义 JSON 解包',
+        detail:
+          '从检查器、树行右键菜单或导入层显式提示，把转义字符串（含 Base64）中的 JSON 对象/数组打开为独立文档标签；顶层合法 JSON 字符串保持原样不静默改写。',
+      },
+      {
+        title: 'NDJSON / JSONL 导入与导出',
+        detail:
+          '按行导入记录，中间坏行给出精确行列错误，末行截断可自动修复；原文只读查看，默认导出 .ndjson，也可导出标准 JSON 数组。',
+      },
+      {
+        title: '表达式白名单增补与结果物化',
+        detail:
+          '表达式支持 Object.keys/values/entries/fromEntries、flatMap、toSorted、toReversed、findLast 与 findLastIndex，并可把结果打开为独立文档标签。',
+      },
+    ],
+  },
   '0.2.0': {
     date: '2026-12-14',
     summary: '新增聚光灯新手导览、关于与问题反馈弹窗，以及版本升级自动更新说明。',

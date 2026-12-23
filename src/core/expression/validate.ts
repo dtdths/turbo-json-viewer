@@ -22,6 +22,7 @@ import {
   GLOBAL_NAMES,
   isArrayMethod,
   isMathMember,
+  isObjectMember,
   isStringMethod,
   LOGICAL_OPERATORS,
   UNARY_OPERATORS,
@@ -107,18 +108,19 @@ function checkCall(node: AstNode): ExprError | null {
     const receiverName =
       receiver && receiver.type === 'Identifier' && typeof receiver.name === 'string' ? receiver.name : null;
 
-    // 全局命名空间接收者：`Math.*` / `Array.isArray` / `JSON.parse|stringify`。
+    // 全局命名空间接收者：`Math.*` / `Array.isArray` / `JSON.parse|stringify` / `Object.keys|values|entries|fromEntries`。
     if (receiverName !== null && GLOBAL_NAMES.includes(receiverName)) {
       let allowed = false;
       if (receiverName === 'Math') allowed = isMathMember(name);
       else if (receiverName === 'Array') allowed = name === 'isArray';
       else if (receiverName === 'JSON') allowed = name === 'parse' || name === 'stringify';
+      else if (receiverName === 'Object') allowed = isObjectMember(name);
       // Number / String / Boolean / undefined 没有白名单成员。
       if (!allowed) return failWith(illegalCallee(callee, name));
       return null;
     }
 
-    // 普通成员方法：数组 15 / 字符串 12 的并集（运行时再按接收者类型分派）。
+    // 普通成员方法：数组 20 / 字符串 12 的并集（运行时再按接收者类型分派）。
     if (isArrayMethod(name) || isStringMethod(name)) return null;
     return failWith(illegalCallee(callee, name));
   }

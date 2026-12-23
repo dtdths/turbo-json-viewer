@@ -6,6 +6,7 @@ import {
   ELEMENT_CALLBACK_METHODS,
   GLOBAL_NAMES,
   MATH_MEMBERS,
+  OBJECT_MEMBERS,
   STRING_METHODS,
 } from '../../../src/core/expression/whitelist';
 import type { ExprCompletion, JsonKind, PathSample } from '../../../src/protocol/types';
@@ -34,15 +35,23 @@ function find(items: ExprCompletion[], label: string): ExprCompletion | undefine
 }
 
 describe('core/expression/complete — 白名单单一来源口径', () => {
-  it('数组 15 / 字符串 12 方法 + Math 11 + 全局 7（含 length 属性另列）', () => {
-    expect(ARRAY_METHODS).toHaveLength(15);
+  it('数组 20 / 字符串 12 方法 + Math 11 + Object 4 + 全局 8（含 length 属性另列）', () => {
+    expect(ARRAY_METHODS).toHaveLength(20);
     expect(STRING_METHODS).toHaveLength(12);
     expect(MATH_MEMBERS).toHaveLength(11);
-    expect(GLOBAL_NAMES).toHaveLength(7);
+    expect(OBJECT_MEMBERS).toEqual(['keys', 'values', 'entries', 'fromEntries']);
+    expect(GLOBAL_NAMES).toHaveLength(8);
+    expect(GLOBAL_NAMES).toContain('Object');
+    for (const name of ['flatMap', 'toSorted', 'toReversed', 'findLast', 'findLastIndex']) {
+      expect(ARRAY_METHODS).toContain(name);
+    }
     expect(ARRAY_METHODS).not.toContain('length');
     expect(STRING_METHODS).not.toContain('length');
     expect(ARRAY_METHODS).not.toContain('forEach');
     expect(ARRAY_METHODS).not.toContain('push');
+    for (const name of ['sort', 'reverse', 'splice', 'pop', 'shift', 'unshift', 'fill', 'copyWithin']) {
+      expect(ARRAY_METHODS).not.toContain(name);
+    }
     expect(STRING_METHODS).not.toContain('match');
   });
 });
@@ -135,6 +144,31 @@ describe('core/expression/complete — 成员访问（X. / X?.）', () => {
     expect(labels(getCompletions('JSON.', 5, CTX))).toEqual(['parse', 'stringify']);
   });
 
+  it('Object. → OBJECT_MEMBERS（kind=method，detail 仅用既有 global 形状）', () => {
+    const items = getCompletions('Object.', 7, CTX);
+    expect(labels(items)).toEqual([...OBJECT_MEMBERS]);
+    expect(items.map((item) => item.kind)).toEqual(OBJECT_MEMBERS.map(() => 'method'));
+    expect(items.map((item) => item.detail)).toEqual(OBJECT_MEMBERS.map(() => ({ scope: 'global' })));
+  });
+
+  it('Object 是全局候选（空文本 / 前缀），Object.k 前缀完全相同优先', () => {
+    expect(find(getCompletions('', 0, CTX), 'Object')).toMatchObject({
+      kind: 'global',
+      detail: { scope: 'global' },
+    });
+    expect(labels(getCompletions('Obj', 3, CTX))).toContain('Object');
+    expect(labels(getCompletions('$.', 2, CTX))).toContain('Object');
+    const prefixed = getCompletions('Object.k', 8, CTX);
+    expect(labels(prefixed)[0]).toBe('keys');
+    expect(new Set(labels(prefixed))).toEqual(new Set(OBJECT_MEMBERS));
+  });
+
+  it('内建 Object 接收者优先于 paths / 根字段（不混淆）', () => {
+    const items = getCompletions('Object.', 7, PROFILE_CTX);
+    expect(labels(items)).toEqual([...OBJECT_MEMBERS]);
+    expect(find(items, 'keys')).toMatchObject({ kind: 'method', detail: { scope: 'global' } });
+  });
+
   it('Number / String / Boolean. → 无成员', () => {
     expect(getCompletions('Number.', 7, CTX)).toEqual([]);
     expect(getCompletions('String.', 7, CTX)).toEqual([]);
@@ -150,6 +184,9 @@ describe('core/expression/complete — 成员访问（X. / X?.）', () => {
     expect(find(items, 'trim')).toMatchObject({ kind: 'method', detail: { scope: 'string-method' } });
     expect(find(items, 'includes')).toMatchObject({ kind: 'method', detail: { scope: 'array-method' } });
     expect(find(items, 'length')).toMatchObject({ kind: 'field', detail: { scope: 'property' } });
+    for (const name of ['flatMap', 'toSorted', 'toReversed', 'findLast', 'findLastIndex']) {
+      expect(find(items, name)).toMatchObject({ kind: 'method', detail: { scope: 'array-method' } });
+    }
   });
 
   it('可选链 a?. 与 a. 同类（其它接收者）', () => {
@@ -381,17 +418,24 @@ describe('core/expression/complete — 回调参数绑定（ADR-0025 修订 2026
     expect(labels(at('items.findIndex(x => x.'))).toEqual(['name', 'price']);
     expect(labels(at('items.some(x => x.'))).toEqual(['name', 'price']);
     expect(labels(at('items.every(x => x.'))).toEqual(['name', 'price']);
+    expect(labels(at('items.flatMap(x => x.'))).toEqual(['name', 'price']);
+    expect(labels(at('items.findLast(x => x.'))).toEqual(['name', 'price']);
+    expect(labels(at('items.findLastIndex(x => x.'))).toEqual(['name', 'price']);
+    expect(labels(at('items.flatMap((x) => x.'))).toEqual(['name', 'price']);
+    expect(labels(at('items.flatMap(x => ({ a: x.'))).toEqual(['name', 'price']);
   });
 
   it('裸前缀 `items.map(x => x`（无点）同样按元素字段提示', () => {
     expect(labels(at('items.map(x => x'))).toEqual(['name', 'price']);
   });
 
-  it('回调方法表取自 whitelist 单一来源：ELEMENT_CALLBACK_METHODS ⊂ ARRAY_METHODS，且不含 forEach/flatMap/reduce', () => {
+  it('回调方法表取自 whitelist 单一来源：ELEMENT_CALLBACK_METHODS ⊂ ARRAY_METHODS，含新增 3 个、不含 forEach/reduce', () => {
     for (const method of ELEMENT_CALLBACK_METHODS) expect(ARRAY_METHODS).toContain(method);
     expect(ELEMENT_CALLBACK_METHODS).not.toContain('forEach');
-    expect(ELEMENT_CALLBACK_METHODS).not.toContain('flatMap');
     expect(ELEMENT_CALLBACK_METHODS).not.toContain('reduce');
+    for (const method of ['flatMap', 'findLast', 'findLastIndex']) {
+      expect(ELEMENT_CALLBACK_METHODS).toContain(method);
+    }
   });
 
   it('任意深路径链 + ?. 变体：$.data.items.map(x => x. / x?..', () => {
@@ -430,6 +474,24 @@ describe('core/expression/complete — 回调参数绑定（ADR-0025 修订 2026
       'name',
       'price',
     ]);
+  });
+
+  it('新回调方法同样支持根数组：$.flatMap(x => x. / $.findLast(x => x.', () => {
+    expect(
+      getCompletions('$.flatMap(x => x.', '$.flatMap(x => x.'.length, ARRAY_ROOT_CTX).map((i) => i.label),
+    ).toEqual(['name', 'price']);
+    expect(
+      getCompletions('$.findLast(x => x.', '$.findLast(x => x.'.length, ARRAY_ROOT_CTX).map((i) => i.label),
+    ).toEqual(['name', 'price']);
+  });
+
+  it('回调闭合 / 外来链尾仍不绑定：new 回调方法沿用既有边界', () => {
+    const closed = labels(at('items.flatMap(x => x.id); x.'));
+    expect(closed).not.toContain('name');
+    const foreign = labels(at('items.flatMap(x => other.x.'));
+    expect(foreign).not.toContain('name');
+    const nestedFlat = labels(at('items.flatMap(x => x.tags.map(t => t.'));
+    expect(nestedFlat).toEqual(FALLBACK_LABELS);
   });
 
   it('未绑定标识符仍走原行为（不回归）：z. → 方法并集；根前缀 → 根字段', () => {

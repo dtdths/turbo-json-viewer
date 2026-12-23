@@ -32,6 +32,21 @@ export const EDIT_MAX_BYTES = 5 * 1024 * 1024;
 export const EDIT_UNDO_DEPTH = 100;
 /** 搜索命中上限 */
 export const SEARCH_LIMIT = 50_000;
+
+/* --------------------- 节点检查器（ADR-0034） --------------------- */
+
+/** 标量完整显示文本上限（UTF-16 字符 = 64KB 字符） */
+export const INSPECT_SCALAR_MAX_CHARS = 65_536;
+/** 容器紧凑摘要上限（4KB 字符；绝不完整序列化大容器） */
+export const INSPECT_CONTAINER_MAX_CHARS = 4_096;
+/** Base64 识别原串上限（字符；防解码 OOM） */
+export const INSPECT_BASE64_RAW_MAX_CHARS = 128 * 1024;
+/** Base64 解码预览上限（UTF-8 字节） */
+export const INSPECT_BASE64_PREVIEW_MAX_BYTES = 16 * 1024;
+/** 内嵌 JSON 识别解析守卫（字符） */
+export const INSPECT_EMBEDDED_JSON_MAX_CHARS = 20 * 1024 * 1024;
+/** 表达式结果物化为独立标签的体积守卫（字节，与剪贴板导出口径一致） */
+export const PROMOTE_MAX_BYTES = 20 * 1024 * 1024;
 /** 搜索：正则模式下的模式串长度上限（ADR-0014 §2.4） */
 export const SEARCH_PATTERN_MAX = 256;
 /** 导入体积提示阈值（字节，十进制 50 MB）：超出则显示「源文本常驻内存」提示条（ADR-0003 修订 / #11） */

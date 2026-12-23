@@ -35,6 +35,11 @@ export interface CoreErrorShape {
   patternIssue?: PatternIssue;
   /** 仅 `BAD_PATTERN` + `patternIssue='too-long'`：实际上限（页面文案用） */
   patternLimit?: number;
+  /**
+   * 仅 `PARSE` 的导入失败（ADR-0035 §2.2 场景 B）：把全文包上引号按 JSON 字符串解码后
+   * 能得到可解析为对象/数组的合法 JSON → 导入层可显式提供「反转义并导入」按钮。
+   */
+  unescapeCandidate?: boolean;
 }
 
 /** 可跨线程序列化的错误；transport 负责摊平/还原。 */
@@ -46,6 +51,7 @@ export class CoreError extends Error {
   readonly totalRows?: number;
   readonly patternIssue?: PatternIssue;
   readonly patternLimit?: number;
+  readonly unescapeCandidate?: boolean;
 
   constructor(shape: CoreErrorShape) {
     super(shape.message);
@@ -57,6 +63,7 @@ export class CoreError extends Error {
     this.totalRows = shape.totalRows;
     this.patternIssue = shape.patternIssue;
     this.patternLimit = shape.patternLimit;
+    this.unescapeCandidate = shape.unescapeCandidate;
   }
 
   toShape(): CoreErrorShape {
@@ -67,6 +74,7 @@ export class CoreError extends Error {
     if (this.totalRows !== undefined) out.totalRows = this.totalRows;
     if (this.patternIssue !== undefined) out.patternIssue = this.patternIssue;
     if (this.patternLimit !== undefined) out.patternLimit = this.patternLimit;
+    if (this.unescapeCandidate !== undefined) out.unescapeCandidate = this.unescapeCandidate;
     return out;
   }
 

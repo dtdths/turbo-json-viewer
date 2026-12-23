@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extName__",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "__MSG_extDesc__",
   "minimum_chrome_version": "120",
   "icons": {
@@ -13,8 +13,17 @@
   },
   "action": {
     "default_title": "__MSG_extName__",
-    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   },
-  "background": { "service_worker": "sw.js", "type": "module" },
-  "permissions": ["storage", "contextMenus"]
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
+  "permissions": [
+    "storage",
+    "contextMenus"
+  ]
 }

@@ -59,6 +59,8 @@ export interface LayerView {
   pending: { name: string; size: number } | null;
   busy: boolean;
   error: CoreError | null;
+  /** 错误是「包上引号可解码为对象/数组」的转义 JSON（ADR-0035 §2.2 场景 B）；缺省 = 否 */
+  unescapeCandidate?: boolean;
 }
 
 /** 打开层后该把焦点交给谁（adapter 负责聚焦；null = 不主动聚焦）。 */
@@ -162,7 +164,7 @@ export class ImportLayerState {
   view(): LayerView {
     const mode = this.modeValue;
     const isDialog = mode === 'replace' || mode === 'new-tab' || mode === 'pending';
-    return {
+    const view: LayerView = {
       mode,
       titleKey:
         mode === 'replace'
@@ -191,6 +193,8 @@ export class ImportLayerState {
       busy: this.busy,
       error: this.error,
     };
+    if (this.error?.unescapeCandidate) view.unescapeCandidate = true;
+    return view;
   }
 
   /**

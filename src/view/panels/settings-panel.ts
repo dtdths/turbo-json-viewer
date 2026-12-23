@@ -300,6 +300,12 @@ export class SettingsPanel {
         items: this.languageItems(),
         hint: t('view.settings.language.hint'),
       }),
+      // 第 16 项（ADR-0034 §2.3）：打开外部链接前确认；默认开，可在面板重新开启
+      this.buildCheckRow({
+        key: 'confirmExternalLink',
+        label: t('view.set.confirmLink'),
+        hint: t('view.set.confirmLinkHint'),
+      }),
     );
   }
 

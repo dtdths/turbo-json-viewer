@@ -27,6 +27,7 @@ const ROW_ORDER = [
   'escapeUnicode',
   'importTarget',
   'locale',
+  'confirmExternalLink',
 ];
 
 let dom: FakeDomHandle;
@@ -79,8 +80,8 @@ function activeValue(rowEl: FakeElement): string | null {
   return segButtons(rowEl).find((button) => button.classList.contains('is-active'))?.dataset.value ?? null;
 }
 
-describe('SettingsPanel — 第 15 行「语言」DOM 契约', () => {
-  it('15 行按固定顺序排列，locale 是最后一行', () => {
+describe('SettingsPanel — 第 15 行「语言」+ 第 16 行「外部链接确认」DOM 契约', () => {
+  it('16 行按固定顺序排列，confirmExternalLink 是最后一行', () => {
     const { host } = mountPanel();
     expect(rows(host).map((entry) => entry.dataset.setting)).toEqual(ROW_ORDER);
     expect(host.getAttribute('aria-label')).toBe('设置');
@@ -199,7 +200,7 @@ describe('SettingsPanel — relabel()（运行时切换语言）', () => {
     // 再切回来仍然幂等（行数不叠加、文案恢复中文）
     await setLocalePref('zh-CN');
     panel.relabel();
-    expect(rows(host)).toHaveLength(15);
+    expect(rows(host)).toHaveLength(16);
     expect((row(host, 'theme').children[0] as FakeElement).textContent).toBe('主题');
   });
 

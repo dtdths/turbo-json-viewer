@@ -299,6 +299,67 @@ export interface DocumentMeta {
   bytes: number;
   source: 'paste' | 'file' | 'clipboard';
   repair?: RepairProvenance;
+  /** 导入格式（ADR-0035）：缺省/`json` = 单值 JSON；`ndjson` = 按行记录数组 */
+  format?: 'json' | 'ndjson';
+  /** NDJSON 记录数（= 有效记录行数；仅 format='ndjson'） */
+  ndjsonLines?: number;
+}
+
+/* ------------------------- 节点检查器（ADR-0034） ------------------------- */
+
+/** 面包屑一层：根 → 当前节点；`index` 是它在父容器中的 0-based 位置，`count` = 父容器子项数（根为 0）。 */
+export interface BreadcrumbLevel {
+  path: Path;
+  key: string;
+  kind: JsonKind;
+  index: number;
+  count: number;
+}
+
+/** 标量完整显示文本（≤ INSPECT_SCALAR_MAX_CHARS）；容器紧凑截断摘要（≤ INSPECT_CONTAINER_MAX_CHARS）。 */
+export type InspectValue =
+  | {
+      form: 'scalar';
+      text: string;
+      truncated: boolean;
+      charLength: number;
+      byteLength: number;
+      hasControlBreaks: boolean;
+    }
+  | { form: 'container'; summary: string; truncated: boolean };
+
+/** 本地语义识别（ADR-0034 §2.2）：Worker 只产出结构化字段，文案由页面按语言格式化。 */
+export type ValueRecognition =
+  | { kind: 'timestamp'; epochMs: number; unit: 's' | 'ms'; ambiguous: boolean }
+  | { kind: 'color'; format: 'hex' | 'rgb' | 'rgba' | 'hsl' | 'hsla'; value: string }
+  | {
+      kind: 'jwt';
+      header: Record<string, unknown>;
+      payload: Record<string, unknown>;
+      headerText: string;
+      payloadText: string;
+      timestamps: { claim: 'exp' | 'iat' | 'nbf'; epochMs: number }[];
+    }
+  | {
+      kind: 'base64';
+      text: string;
+      truncated: boolean;
+      byteLength: number;
+      embeddedJson?: { rootKind: 'object' | 'array'; count: number };
+    }
+  | { kind: 'embedded-json'; rootKind: 'object' | 'array'; count: number }
+  | { kind: 'url'; url: string; protocol: 'http:' | 'https:'; hostname: string; origin: string };
+
+/** 节点检查器回包（ADR-0034 §2.1）：只读、不推版本；页面按 seq + rootId 丢弃迟到回包。 */
+export interface InspectNodeReply {
+  rootId: RootId;
+  seq: number;
+  path: Path;
+  kind: JsonKind;
+  count: number;
+  breadcrumb: BreadcrumbLevel[];
+  value: InspectValue;
+  recognitions: ValueRecognition[];
 }
 
 /** JSON 地图 trail（v1.1） */

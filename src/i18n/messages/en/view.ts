@@ -261,6 +261,9 @@ export const view = {
   'view.about.newBadge': 'NEW',
   'view.about.whatsNewTitle': 'What\'s New in v{version}',
   'view.about.footerGotIt': 'Got it',
+  /* ---------------- 设置：外部链接确认（ADR-0034 §2.3） ---------------- */
+  'view.set.confirmLink': 'Confirm external links',
+  'view.set.confirmLinkHint': 'When off, links open directly',
 } as const;
 
 export type ViewMessages = typeof view;

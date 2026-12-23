@@ -50,7 +50,17 @@ describe('settings-state — 默认值与校验', () => {
       sortOrder: 'raw',
       locale: 'auto',
       importTarget: 'new-tab',
+      confirmExternalLink: true,
     });
+  });
+
+  it('confirmExternalLink：默认开 / 关闭持久化值保留 / 非布尔回落默认（ADR-0034 §2.3）', () => {
+    expect(DEFAULT_SETTINGS.confirmExternalLink).toBe(true);
+    expect(normalizeSettings({}).confirmExternalLink).toBe(true);
+    expect(normalizeSettings({ confirmExternalLink: false }).confirmExternalLink).toBe(false);
+    expect(normalizeSettings({ confirmExternalLink: true }).confirmExternalLink).toBe(true);
+    expect(normalizeSettings({ confirmExternalLink: 'no' }).confirmExternalLink).toBe(true);
+    expect(normalizeSettings({ confirmExternalLink: 0 }).confirmExternalLink).toBe(true);
   });
 
   it('importTarget：默认新标签 / 两档合法保留 / 非法回落（#47 #1）', () => {
