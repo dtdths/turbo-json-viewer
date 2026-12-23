@@ -146,6 +146,7 @@ node .spike/e2e/menu-registration.mjs                       # 右键菜单注册
 - **商店素材（已重生成）**：`.spike/store/screens/` — 5 张 1280×800 + 1 张 440×280，均 24-bit RGB 无 alpha；内容为 v0.3.0 界面。
 - **文案**：`docs/release/listing.json` 的 en / zh 描述、测试说明、截图说明已补齐 v0.3.0 功能；
   `src/app/_locales/{en,zh_CN}/messages.json` 的 `extDesc` 同步更新（控制台摘要取包内 extDesc：en 121 字符、zh 58 字符）。
+- **测试说明**：`listing.json` 已压缩到控制台 500 字符上限内（en 488 / zh 255 字符）；控制台若只接受一段，直接贴对应语言整段。
 - **自动预检**：`WIZARD_DRY_RUN=1 bash scripts/cws-submit-wizard.sh` 通过（构建/打包/listing ≤ 限制/素材尺寸/隐私政策页均合规）。
 - **仍需人工在仪表盘完成**：运行 `scripts/cws-submit-wizard.sh`（交互式），上传 zip + 单独上传 `dist/icons/icon-128.png`、
   填 en/zh listing 与截图、Privacy practices、确认联系邮箱已验证、选择 Public 并 Submit for review。
